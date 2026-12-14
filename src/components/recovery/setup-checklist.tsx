@@ -23,11 +23,21 @@ export function isSetupComplete({ connection, templates, flow }: Omit<Props, 'on
 }
 
 export function SetupChecklist({ connection, templates, flow, onNavigate }: Props) {
-  const go = (tab: TabValue, label: string) => (
-    <Button size="sm" onClick={() => onNavigate(tab)}>
+  // Only the current step gets the solid button; the rest stay outline.
+  const go = (id: string, tab: TabValue, label: string) => (
+    <Button size="sm" variant={id === currentId ? 'solid' : 'outline'} onClick={() => onNavigate(tab)}>
       {label}
     </Button>
   );
+
+  const doneIds = {
+    credentials: Boolean(connection.phoneNumberId && connection.wabaId && connection.accessTokenLast4),
+    verify: connection.status === 'VERIFIED',
+    webhook: connection.webhookVerified,
+    templates: templatesApproved(flow.data, templates),
+    flow: flow.enabled,
+  };
+  const currentId = (Object.keys(doneIds) as Array<keyof typeof doneIds>).find((id) => !doneIds[id]);
 
   const steps: LaunchpadStep[] = [
     {
@@ -35,8 +45,8 @@ export function SetupChecklist({ connection, templates, flow, onNavigate }: Prop
       label: 'WhatsApp bilgilerini girin',
       description: 'Telefon numarası kimliği, hesap kimliği ve kalıcı erişim anahtarını kaydedin.',
       eta: '~5 dk',
-      status: connection.phoneNumberId && connection.wabaId && connection.accessTokenLast4 ? 'done' : 'todo',
-      actions: go('whatsapp', 'WhatsApp sekmesine git'),
+      status: doneIds.credentials ? 'done' : 'todo',
+      actions: go('credentials', 'whatsapp', 'WhatsApp sekmesine git'),
     },
     {
       id: 'verify',
@@ -44,8 +54,8 @@ export function SetupChecklist({ connection, templates, flow, onNavigate }: Prop
       description: 'Bilgilerin Meta tarafında geçerli olduğunu doğrulayın.',
       eta: '~1 dk',
       requires: ['credentials'],
-      status: connection.status === 'VERIFIED' ? 'done' : 'todo',
-      actions: go('whatsapp', 'Bağlantıyı doğrula'),
+      status: doneIds.verify ? 'done' : 'todo',
+      actions: go('verify', 'whatsapp', 'Bağlantıyı doğrula'),
     },
     {
       id: 'webhook',
@@ -53,8 +63,8 @@ export function SetupChecklist({ connection, templates, flow, onNavigate }: Prop
       description: 'Meta panelinde webhook adresini ve doğrulama anahtarını girip messages alanına abone olun.',
       eta: '~3 dk',
       requires: ['verify'],
-      status: connection.webhookVerified ? 'done' : 'todo',
-      actions: go('whatsapp', 'Webhook bilgilerini gör'),
+      status: doneIds.webhook ? 'done' : 'todo',
+      actions: go('webhook', 'whatsapp', 'Webhook bilgilerini gör'),
     },
     {
       id: 'templates',
@@ -62,8 +72,8 @@ export function SetupChecklist({ connection, templates, flow, onNavigate }: Prop
       description: 'Mesaj şablonlarını Meta’ya gönderin; onay genellikle kısa sürede gelir.',
       eta: 'Meta onayı',
       requires: ['verify'],
-      status: templatesApproved(flow.data, templates) ? 'done' : 'todo',
-      actions: go('whatsapp', 'Şablonlara git'),
+      status: doneIds.templates ? 'done' : 'todo',
+      actions: go('templates', 'whatsapp', 'Şablonlara git'),
     },
     {
       id: 'flow',
@@ -71,8 +81,8 @@ export function SetupChecklist({ connection, templates, flow, onNavigate }: Prop
       description: 'Hatırlatma adımlarını kontrol edip akışı etkinleştirin.',
       eta: '~1 dk',
       requires: ['webhook', 'templates'],
-      status: flow.enabled ? 'done' : 'todo',
-      actions: go('flow', 'Akış sekmesine git'),
+      status: doneIds.flow ? 'done' : 'todo',
+      actions: go('flow', 'flow', 'Akış sekmesine git'),
     },
   ];
 

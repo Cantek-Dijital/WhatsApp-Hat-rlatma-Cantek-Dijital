@@ -52,17 +52,22 @@ export default function DashboardPage() {
 
   useEffect(() => {
     let cancelled = false;
+    let redirecting = false;
 
     TokenHelpers.getTokenForIframeApp()
       .then(async (fetchedToken) => {
         if (cancelled) return;
-        if (fetchedToken && (await checkSubscription(fetchedToken))) {
+        if (!fetchedToken) return;
+        if (await checkSubscription(fetchedToken)) {
           if (!cancelled) setToken(fetchedToken);
+        } else {
+          // Redirecting to /subscription: stay in the loading state, no false error screen.
+          redirecting = true;
         }
       })
       .catch((error) => console.error('Error initializing dashboard:', error))
       .finally(() => {
-        if (!cancelled) setIsLoading(false);
+        if (!cancelled && !redirecting) setIsLoading(false);
       });
 
     return () => {

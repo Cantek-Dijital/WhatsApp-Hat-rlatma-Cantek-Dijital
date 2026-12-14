@@ -14,8 +14,30 @@ import { ApiRequests } from '@/lib/api-requests';
 import type { ConnectionView, TemplateView } from '@/server/whatsapp/connection';
 import { TEMPLATE_LABELS, TEMPLATE_STATUS, apiErrorMessage } from './recovery-format';
 
+/** Form values live in RecoveryPanel (memory only) so they survive tab switches. Secrets are never stored anywhere else. */
+export type WhatsAppForm = {
+  phoneNumberId: string;
+  wabaId: string;
+  accessToken: string;
+  appSecret: string;
+  testPhone: string;
+};
+
+export function whatsAppFormDefaults(connection: ConnectionView): WhatsAppForm {
+  return {
+    phoneNumberId: connection.phoneNumberId ?? '',
+    wabaId: connection.wabaId ?? '',
+    accessToken: '',
+    appSecret: '',
+    testPhone: '',
+  };
+}
+
 type Props = {
   token: string;
+  form: WhatsAppForm;
+  /** null resets the form to the saved connection. */
+  onFormChange: (form: WhatsAppForm | null) => void;
   connection: ConnectionView;
   templates: TemplateView[];
   onConnectionChange: (connection: ConnectionView) => void;
@@ -58,12 +80,9 @@ function CopyField({ id, label, value }: { id: string; label: string; value: str
   );
 }
 
-export function WhatsAppTab({ token, connection, templates, onConnectionChange, onTemplatesChange }: Props) {
-  const [phoneNumberId, setPhoneNumberId] = useState(connection.phoneNumberId ?? '');
-  const [wabaId, setWabaId] = useState(connection.wabaId ?? '');
-  const [accessToken, setAccessToken] = useState('');
-  const [appSecret, setAppSecret] = useState('');
-  const [testPhone, setTestPhone] = useState('');
+export function WhatsAppTab({ token, form, onFormChange, connection, templates, onConnectionChange, onTemplatesChange }: Props) {
+  const { phoneNumberId, wabaId, accessToken, appSecret, testPhone } = form;
+  const set = (patch: Partial<WhatsAppForm>) => onFormChange({ ...form, ...patch });
   const [busy, setBusy] = useState<null | 'save' | 'verify' | 'test' | 'submit' | 'refresh'>(null);
 
   async function run<T>(kind: NonNullable<typeof busy>, task: () => Promise<T>, failure: string): Promise<T | undefined> {
@@ -93,8 +112,7 @@ export function WhatsAppTab({ token, connection, templates, onConnectionChange, 
     const view = res?.data?.data;
     if (view) {
       onConnectionChange(view);
-      setAccessToken('');
-      setAppSecret('');
+      onFormChange({ ...whatsAppFormDefaults(view), testPhone });
       toast.success('Bağlantı bilgileri kaydedildi');
     }
   }
@@ -154,11 +172,11 @@ export function WhatsAppTab({ token, connection, templates, onConnectionChange, 
           <CardContent className="flex flex-col gap-4">
             <Field>
               <FieldLabel htmlFor="wa-phone-id">Telefon Numarası Kimliği</FieldLabel>
-              <Input id="wa-phone-id" value={phoneNumberId} onChange={(e) => setPhoneNumberId(e.target.value)} inputMode="numeric" autoComplete="off" />
+              <Input id="wa-phone-id" value={phoneNumberId} onChange={(e) => set({ phoneNumberId: e.target.value })} inputMode="numeric" autoComplete="off" />
             </Field>
             <Field>
               <FieldLabel htmlFor="wa-waba-id">WhatsApp Business Hesap Kimliği</FieldLabel>
-              <Input id="wa-waba-id" value={wabaId} onChange={(e) => setWabaId(e.target.value)} inputMode="numeric" autoComplete="off" />
+              <Input id="wa-waba-id" value={wabaId} onChange={(e) => set({ wabaId: e.target.value })} inputMode="numeric" autoComplete="off" />
             </Field>
             <Field>
               <FieldLabel htmlFor="wa-token">Kalıcı erişim anahtarı</FieldLabel>
@@ -166,7 +184,7 @@ export function WhatsAppTab({ token, connection, templates, onConnectionChange, 
                 id="wa-token"
                 type="password"
                 value={accessToken}
-                onChange={(e) => setAccessToken(e.target.value)}
+                onChange={(e) => set({ accessToken: e.target.value })}
                 placeholder={connection.accessTokenLast4 ? `kayıtlı: ••••${connection.accessTokenLast4}` : 'Erişim anahtarını yapıştırın'}
                 autoComplete="new-password"
               />
@@ -177,7 +195,7 @@ export function WhatsAppTab({ token, connection, templates, onConnectionChange, 
                 id="wa-secret"
                 type="password"
                 value={appSecret}
-                onChange={(e) => setAppSecret(e.target.value)}
+                onChange={(e) => set({ appSecret: e.target.value })}
                 placeholder={connection.hasAppSecret ? 'kayıtlı: ••••••••' : 'App Secret’ı yapıştırın'}
                 autoComplete="new-password"
               />
@@ -224,7 +242,7 @@ export function WhatsAppTab({ token, connection, templates, onConnectionChange, 
             <Field>
               <FieldLabel htmlFor="wa-test-phone">Cep telefonu numarası</FieldLabel>
               <div className="flex gap-2">
-                <Input id="wa-test-phone" value={testPhone} onChange={(e) => setTestPhone(e.target.value)} placeholder="0532 123 45 67" inputMode="tel" />
+                <Input id="wa-test-phone" value={testPhone} onChange={(e) => set({ testPhone: e.target.value })} placeholder="0532 123 45 67" inputMode="tel" />
                 <Button variant="outline" disabled={busy !== null || !verified || testPhone.trim() === ''} onClick={() => void handleTest()}>
                   Test mesajı gönder
                 </Button>

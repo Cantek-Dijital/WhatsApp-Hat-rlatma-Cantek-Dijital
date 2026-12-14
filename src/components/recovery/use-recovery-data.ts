@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { toast } from 'sonner';
 import { ApiRequests } from '@/lib/api-requests';
 import type { FlowSettingsData } from '@/server/recovery/settings';
 import type { OverviewStats } from '@/server/recovery/stats';
@@ -13,6 +14,7 @@ export type RecoveryData = {
   flow: FlowState | null;
   connection: ConnectionView | null;
   templates: TemplateView[];
+  templatesFailed: boolean;
   overview: OverviewStats | null;
   overviewFailed: boolean;
 };
@@ -22,6 +24,7 @@ const INITIAL: RecoveryData = {
   flow: null,
   connection: null,
   templates: [],
+  templatesFailed: false,
   overview: null,
   overviewFailed: false,
 };
@@ -38,12 +41,14 @@ async function fetchAll(token: string): Promise<RecoveryData> {
   const connectionData = connection.status === 'fulfilled' ? connection.value.data?.data : undefined;
   if (!flowData || !connectionData) return { ...INITIAL, status: 'error' };
 
+  const templatesData = templates.status === 'fulfilled' ? templates.value.data?.data : undefined;
   const overviewData = overview.status === 'fulfilled' ? overview.value.data?.data : undefined;
   return {
     status: 'ready',
     flow: flowData,
     connection: connectionData,
-    templates: templates.status === 'fulfilled' ? (templates.value.data?.data ?? []) : [],
+    templates: templatesData ?? [],
+    templatesFailed: !templatesData,
     overview: overviewData ?? null,
     overviewFailed: !overviewData,
   };
@@ -71,5 +76,16 @@ export function useRecoveryData(token: string) {
 
   const patch = useCallback((next: Partial<RecoveryData>) => setData((prev) => ({ ...prev, ...next })), []);
 
-  return { data, reload, patch };
+  const retryTemplates = useCallback(() => {
+    ApiRequests.recovery
+      .getTemplates(token)
+      .then((res) => {
+        const list = res.data?.data;
+        if (list) setData((prev) => ({ ...prev, templates: list, templatesFailed: false }));
+        else toast.error('Şablon durumları yine alınamadı. Biraz sonra tekrar deneyin.');
+      })
+      .catch(() => toast.error('Şablon durumları yine alınamadı. Biraz sonra tekrar deneyin.'));
+  }, [token]);
+
+  return { data, reload, patch, retryTemplates };
 }

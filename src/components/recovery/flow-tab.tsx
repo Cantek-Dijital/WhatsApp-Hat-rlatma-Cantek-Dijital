@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import { Banner } from '@/components/ikas/banner';
 import { SettingsGroup } from '@/components/ikas/layout';
@@ -30,8 +31,13 @@ type Props = {
   token: string;
   flow: FlowState;
   templates: TemplateView[];
+  /** Unsaved edits live in RecoveryPanel so they survive tab switches. */
+  draft: FlowSettingsData;
+  onDraftChange: (draft: FlowSettingsData | null) => void;
   onSaved: (flow: FlowState) => void;
 };
+
+const MAX_STEPS = 3;
 
 const TEMPLATE_NAMES = Object.keys(TEMPLATE_LABELS) as TemplateName[];
 
@@ -51,14 +57,22 @@ export function validateFlow(data: FlowSettingsData): string | null {
   return null;
 }
 
+/** Discount is one control: it applies on the last step only, so every step's flag follows `discountEnabled`. */
+export function normalizeFlow(data: FlowSettingsData): FlowSettingsData {
+  const last = data.steps.length - 1;
+  return { ...data, steps: data.steps.map((s, i) => ({ ...s, withDiscount: data.discountEnabled && i === last })) };
+}
+
 function nullableNumber(raw: string): number | null {
   if (raw.trim() === '') return null;
   const n = Number(raw);
   return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
-export function FlowTab({ token, flow, templates, onSaved }: Props) {
-  const [draft, setDraft] = useState<FlowSettingsData>(flow.data);
+export function FlowTab({ token, flow, templates, draft, onDraftChange, onSaved }: Props) {
+  function setDraft(update: (prev: FlowSettingsData) => FlowSettingsData) {
+    onDraftChange(normalizeFlow(update(draft)));
+  }
   const [saving, setSaving] = useState(false);
   const [toggling, setToggling] = useState(false);
   const [blockReason, setBlockReason] = useState<string | null>(null);
@@ -97,7 +111,7 @@ export function FlowTab({ token, flow, templates, onSaved }: Props) {
       return;
     }
     setSaving(true);
-    await save(flow.enabled, draft, 'Akış ayarları kaydedildi');
+    await save(flow.enabled, normalizeFlow(draft), 'Akış ayarları kaydedildi');
     setSaving(false);
   }
 
@@ -111,7 +125,18 @@ export function FlowTab({ token, flow, templates, onSaved }: Props) {
     setDraft((prev) => ({ ...prev, steps: prev.steps.map((s, i) => (i === index ? { ...s, ...patch } : s)) }));
   }
 
-  const lastIndex = draft.steps.length - 1;
+  function addStep() {
+    const last = draft.steps[draft.steps.length - 1];
+    const firstApproved = TEMPLATE_NAMES.find((name) => templateStatus(name) === 'APPROVED') ?? last.templateName;
+    setDraft((prev) => ({
+      ...prev,
+      steps: [...prev.steps, { delayMinutes: last.delayMinutes + 1440, templateName: firstApproved, withDiscount: false }],
+    }));
+  }
+
+  function removeStep(index: number) {
+    setDraft((prev) => ({ ...prev, steps: prev.steps.filter((_, i) => i !== index) }));
+  }
 
   return (
     <div className="flex flex-col gap-6 pb-16">
@@ -123,7 +148,9 @@ export function FlowTab({ token, flow, templates, onSaved }: Props) {
 
       <ToggleSection
         title="Sepet hatırlatma akışı"
-        description="Açıkken terk edilen sepetlere aşağıdaki adımlarla WhatsApp mesajı gönderilir."
+        description={
+          dirty ? 'Önce değişiklikleri kaydedin' : 'Açıkken terk edilen sepetlere aşağıdaki adımlarla WhatsApp mesajı gönderilir.'
+        }
         meta={
           <Badge status={flow.enabled ? 'success' : 'neutral'} dot>
             {flow.enabled ? 'Aktif' : 'Kapalı'}
@@ -131,7 +158,7 @@ export function FlowTab({ token, flow, templates, onSaved }: Props) {
         }
         checked={flow.enabled}
         onCheckedChange={(next) => void handleToggle(next)}
-        disabled={toggling || saving}
+        disabled={toggling || saving || dirty}
       />
 
       <SettingsGroup label="Mesaj adımları" hint="Gecikme, sepetteki son hareketten itibaren hesaplanır. Yalnızca Meta onaylı şablonlar seçilebilir.">
@@ -140,10 +167,16 @@ export function FlowTab({ token, flow, templates, onSaved }: Props) {
             {draft.steps.map((step, index) => {
               const hours = Math.floor(step.delayMinutes / 60);
               const minutes = step.delayMinutes % 60;
-              const isLast = index === lastIndex;
               return (
                 <div key={index} className="flex flex-col gap-3 py-4 first:pt-0 last:pb-0">
-                  <p className="text-sm font-medium">{index + 1}. adım</p>
+                  <div className="flex items-center justify-between gap-3">
+                    <p className="text-sm font-medium">{index + 1}. adım</p>
+                    {draft.steps.length > 1 && (
+                      <Button variant="ghost" size="xs" onClick={() => removeStep(index)}>
+                        Adımı kaldır
+                      </Button>
+                    )}
+                  </div>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                     <Field>
                       <FieldLabel htmlFor={`step-${index}-hours`}>Saat</FieldLabel>
@@ -190,23 +223,16 @@ export function FlowTab({ token, flow, templates, onSaved }: Props) {
                       </Select>
                     </Field>
                   </div>
-                  {isLast && (
-                    <SettingRow
-                      title="Bu adımda indirim kodu gönder"
-                      description="İndirim yalnızca son adımda olabilir."
-                      htmlFor={`step-${index}-discount`}
-                      control={
-                        <Switch
-                          id={`step-${index}-discount`}
-                          checked={step.withDiscount}
-                          onCheckedChange={(checked) => updateStep(index, { withDiscount: checked })}
-                        />
-                      }
-                    />
-                  )}
                 </div>
               );
             })}
+            {draft.steps.length < MAX_STEPS && (
+              <div className="pt-4">
+                <Button variant="outline" size="sm" onClick={addStep}>
+                  Adım ekle
+                </Button>
+              </div>
+            )}
           </CardContent>
         </Card>
       </SettingsGroup>
@@ -215,7 +241,7 @@ export function FlowTab({ token, flow, templates, onSaved }: Props) {
         <Card>
           <CardContent className="flex flex-col gap-4">
             <SettingRow
-              title="İndirim kodu kullan"
+              title="Son adımda indirim kodu gönder"
               htmlFor="discount-enabled"
               control={
                 <Switch
@@ -350,7 +376,7 @@ export function FlowTab({ token, flow, templates, onSaved }: Props) {
         saving={saving}
         saveLabel="Ayarları kaydet"
         onSave={() => void handleSave()}
-        onDiscard={() => setDraft(flow.data)}
+        onDiscard={() => onDraftChange(null)}
       />
     </div>
   );

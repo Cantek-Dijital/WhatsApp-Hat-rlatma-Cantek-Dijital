@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { EmptyState } from '@/components/ikas/empty-state';
 import { RecordTable, type RecordTableColumn } from '@/components/ikas/record-table';
 import { Badge, type BadgeStatus } from '@/components/ui/badge';
@@ -105,11 +105,15 @@ async function fetchPage(token: string, page: number): Promise<Omit<State, 'rows
 export function HistoryTab({ token }: { token: string }) {
   const [state, setState] = useState<State>({ status: 'loading', page: 1, rows: [], hasNext: false });
 
+  // Only the newest request may update the table, so a slow earlier page cannot overwrite a later one.
+  const latest = useRef(0);
+
   // State is set only from the promise callback (react-hooks/set-state-in-effect).
   useEffect(() => {
     let cancelled = false;
+    const id = ++latest.current;
     fetchPage(token, 1).then((next) => {
-      if (!cancelled) setState((prev) => ({ ...prev, ...next }));
+      if (!cancelled && latest.current === id) setState((prev) => ({ ...prev, ...next }));
     });
     return () => {
       cancelled = true;
@@ -118,7 +122,10 @@ export function HistoryTab({ token }: { token: string }) {
 
   function goTo(page: number) {
     setState((prev) => ({ ...prev, status: 'loading', page }));
-    void fetchPage(token, page).then((next) => setState((prev) => ({ ...prev, ...next })));
+    const id = ++latest.current;
+    void fetchPage(token, page).then((next) => {
+      if (latest.current === id) setState((prev) => ({ ...prev, ...next }));
+    });
   }
 
   return (
