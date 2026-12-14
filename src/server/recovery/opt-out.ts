@@ -5,6 +5,8 @@ import type { MetaClient } from '@/server/whatsapp/meta-client';
 
 const OPT_OUT_PAYLOAD = 'OPT_OUT';
 const STOP_WORDS = new Set(['dur', 'stop', 'iptal']);
+// The template's quick reply label (normalised). Some clients deliver the label without our OPT_OUT payload.
+const OPT_OUT_BUTTON_TEXT = 'bir daha gönderme';
 const CONFIRMATION_TEXT = 'Artık sepet hatırlatması almayacaksınız.';
 
 // Lowercase (Turkish), fold dotless i, and drop leading/trailing punctuation, digits, whitespace and emoji.
@@ -12,14 +14,16 @@ function normalizeText(text: string): string {
   return text
     .toLocaleLowerCase('tr-TR')
     .replace(/ı/g, 'i')
-    .replace(/^[^\p{L}]+|[^\p{L}]+$/gu, '');
+    .replace(/^[^\p{L}]+|[^\p{L}]+$/gu, '')
+    .replace(/\s+/g, ' ');
 }
 
-export function isOptOutMessage(ev: { text: string | null; buttonPayload: string | null }): {
+export function isOptOutMessage(ev: { text: string | null; buttonPayload: string | null; buttonText?: string | null }): {
   optOut: boolean;
   source: 'BUTTON' | 'TEXT' | null;
 } {
   if (ev.buttonPayload === OPT_OUT_PAYLOAD) return { optOut: true, source: 'BUTTON' };
+  if (ev.buttonText && normalizeText(ev.buttonText) === OPT_OUT_BUTTON_TEXT) return { optOut: true, source: 'BUTTON' };
   if (ev.text !== null && STOP_WORDS.has(normalizeText(ev.text))) {
     return { optOut: true, source: 'TEXT' };
   }

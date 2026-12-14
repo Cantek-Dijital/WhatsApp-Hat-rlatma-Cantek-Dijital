@@ -23,15 +23,22 @@ describe('buildTemplateParams', () => {
     ]);
   });
 
-  it('reminder templates return [name, store, summary, url]', () => {
-    for (const n of ['sepet_hatirlatma_1', 'sepet_hatirlatma_2'] as const) {
-      expect(buildTemplateParams(n, ctx, 'Europe/Istanbul')).toEqual([
-        'Ayşe',
-        'Moda',
-        'Kazak ve 2 ürün daha',
-        'https://moda.test/cart/1',
-      ]);
-    }
+  it('sepet_hatirlatma_1 returns [name, store, summary, url]', () => {
+    expect(buildTemplateParams('sepet_hatirlatma_1', ctx, 'Europe/Istanbul')).toEqual([
+      'Ayşe',
+      'Moda',
+      'Kazak ve 2 ürün daha',
+      'https://moda.test/cart/1',
+    ]);
+  });
+
+  it('sepet_hatirlatma_2 returns [name, summary, store, url] to match its body order', () => {
+    expect(buildTemplateParams('sepet_hatirlatma_2', ctx, 'Europe/Istanbul')).toEqual([
+      'Ayşe',
+      'Kazak ve 2 ürün daha',
+      'Moda',
+      'https://moda.test/cart/1',
+    ]);
   });
 
   it('falls back when firstName is null', () => {
@@ -69,7 +76,7 @@ describe('param sanitising', () => {
       'Europe/Istanbul',
     );
     expect(p).toEqual(['Ayşe', 'mağaza', 'Kazak ve şapka', 'https://x.test']);
-    expect(buildTemplateParams('sepet_hatirlatma_2', { ...ctx, productSummary: '' }, 'Europe/Istanbul')[2]).toBe('ürünlerin');
+    expect(buildTemplateParams('sepet_hatirlatma_2', { ...ctx, productSummary: '' }, 'Europe/Istanbul')[1]).toBe('ürünlerin');
   });
 });
 
@@ -80,6 +87,22 @@ describe('APP_TEMPLATES', () => {
       expect(def.body).not.toMatch(/\{\{\d+\}\}$/);
       expect(def.body.endsWith('İyi alışverişler!')).toBe(true);
     }
+  });
+
+  it('numbers placeholders in ascending order of appearance', () => {
+    for (const def of Object.values(APP_TEMPLATES)) {
+      const order = (def.body.match(/\{\{\d+\}\}/g) ?? []).map((p) => Number(p.slice(2, -2)));
+      expect(order).toEqual(order.map((_, i) => i + 1));
+    }
+    expect(APP_TEMPLATES.sepet_hatirlatma_2.body).toBe(
+      'Merhaba {{1}}, {{2}} hâlâ {{3}} sepetinde. Siparişini tamamlamak için: {{4}} İyi alışverişler!',
+    );
+    expect(APP_TEMPLATES.sepet_hatirlatma_2.example).toEqual([
+      'Ayşe',
+      'Pamuklu Tişört ve 1 ürün daha',
+      'Örnek Mağaza',
+      'https://magaza.example.com/sepet/abc123',
+    ]);
   });
 
   it('has verbatim bodies and example counts matching placeholders', () => {

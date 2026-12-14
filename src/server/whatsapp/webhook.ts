@@ -9,7 +9,7 @@ export function verifyMetaSignature(rawBody: string, signatureHeader: string | n
 }
 
 export type MetaInboundEvent =
-  | { kind: 'message'; from: string; text: string | null; buttonPayload: string | null }
+  | { kind: 'message'; from: string; text: string | null; buttonPayload: string | null; buttonText: string | null }
   | { kind: 'status'; messageId: string; status: 'sent' | 'delivered' | 'read' | 'failed'; errorTitle: string | null };
 
 type Json = Record<string, unknown>;
@@ -42,9 +42,10 @@ export function parseMetaWebhook(body: unknown): MetaInboundEvent[] {
           const from = str(msg?.from);
           if (!msg || !from) continue;
           const text = str(rec(msg.text)?.body);
-          const buttonPayload =
-            str(rec(msg.button)?.payload) ?? str(rec(rec(msg.interactive)?.button_reply)?.id);
-          events.push({ kind: 'message', from, text, buttonPayload });
+          const buttonReply = rec(rec(msg.interactive)?.button_reply);
+          const buttonPayload = str(rec(msg.button)?.payload) ?? str(buttonReply?.id);
+          const buttonText = str(rec(msg.button)?.text) ?? str(buttonReply?.title);
+          events.push({ kind: 'message', from, text, buttonPayload, buttonText });
         }
       }
 

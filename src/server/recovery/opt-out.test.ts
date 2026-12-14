@@ -50,6 +50,15 @@ describe('isOptOutMessage', () => {
   it.each(['durum nedir', 'teşekkürler', 'dur dur', '!!!', null])('ignores %j', (text) => {
     expect(isOptOutMessage({ text, buttonPayload: null })).toEqual({ optOut: false, source: null });
   });
+  it.each(['Bir daha gönderme', 'BIR DAHA GÖNDERME', 'BİR DAHA GÖNDERME', '  bir   daha gönderme ', 'Bir daha gönderme.'])(
+    'treats the quick reply text %j as an opt-out without the payload',
+    (buttonText) => {
+      expect(isOptOutMessage({ text: null, buttonPayload: null, buttonText })).toEqual({ optOut: true, source: 'BUTTON' });
+    },
+  );
+  it.each(['Bir daha göster', 'Evet', null])('ignores the button text %j', (buttonText) => {
+    expect(isOptOutMessage({ text: null, buttonPayload: 'OTHER', buttonText })).toEqual({ optOut: false, source: null });
+  });
 });
 
 describe('applyOptOut', () => {

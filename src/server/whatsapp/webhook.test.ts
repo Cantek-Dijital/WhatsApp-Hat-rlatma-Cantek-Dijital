@@ -30,15 +30,17 @@ describe('parseMetaWebhook', () => {
       wrap({
         messages: [
           { from: '905321234567', type: 'button', button: { payload: 'OPT_OUT', text: 'Bir daha gönderme' } },
-          { from: '905321234568', type: 'interactive', interactive: { type: 'button_reply', button_reply: { id: 'OPT_OUT' } } },
+          { from: '905321234568', type: 'interactive', interactive: { type: 'button_reply', button_reply: { id: 'OPT_OUT', title: 'Bir daha gönderme' } } },
           { from: '905321234569', type: 'text', text: { body: 'Dur' } },
+          { from: '905321234570', type: 'button', button: { text: 'Bir daha gönderme' } },
         ],
       }),
     );
     expect(events).toEqual([
-      { kind: 'message', from: '905321234567', text: null, buttonPayload: 'OPT_OUT' },
-      { kind: 'message', from: '905321234568', text: null, buttonPayload: 'OPT_OUT' },
-      { kind: 'message', from: '905321234569', text: 'Dur', buttonPayload: null },
+      { kind: 'message', from: '905321234567', text: null, buttonPayload: 'OPT_OUT', buttonText: 'Bir daha gönderme' },
+      { kind: 'message', from: '905321234568', text: null, buttonPayload: 'OPT_OUT', buttonText: 'Bir daha gönderme' },
+      { kind: 'message', from: '905321234569', text: 'Dur', buttonPayload: null, buttonText: null },
+      { kind: 'message', from: '905321234570', text: null, buttonPayload: null, buttonText: 'Bir daha gönderme' },
     ]);
   });
 

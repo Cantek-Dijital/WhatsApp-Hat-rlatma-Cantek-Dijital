@@ -120,6 +120,12 @@ describe('POST /api/webhooks/whatsapp/[connectionKey]', () => {
     expect((await prisma.recoveryCart.findUniqueOrThrow({ where: { id: cart.id } })).skipReason).toBe('OPTED_OUT');
   });
 
+  it('treats a "Bir daha gönderme" button reply without the OPT_OUT payload as an opt-out', async () => {
+    const body = payload({ messages: [{ from: '905321234567', type: 'button', button: { text: 'Bir daha gönderme' } }] });
+    expect((await POST(post(body, sign(body)), ctx(key))).status).toBe(200);
+    expect(await prisma.optOut.count({ where: { merchantId: 'm1', phone: '+905321234567', source: 'BUTTON' } })).toBe(1);
+  });
+
   it('ignores unrelated customer messages', async () => {
     const body = payload({ messages: [{ from: '905321234567', type: 'text', text: { body: 'durum nedir' } }] });
     expect((await POST(post(body, sign(body)), ctx(key))).status).toBe(200);

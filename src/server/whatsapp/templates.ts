@@ -22,8 +22,8 @@ export const APP_TEMPLATES: Record<AppTemplateName, AppTemplateDefinition> = {
     name: 'sepet_hatirlatma_2',
     language: 'tr',
     category: 'MARKETING',
-    body: 'Merhaba {{1}}, {{3}} hâlâ {{2}} sepetinde. Siparişini tamamlamak için: {{4}} İyi alışverişler!',
-    example: ['Ayşe', 'Örnek Mağaza', 'Pamuklu Tişört ve 1 ürün daha', 'https://magaza.example.com/sepet/abc123'],
+    body: 'Merhaba {{1}}, {{2}} hâlâ {{3}} sepetinde. Siparişini tamamlamak için: {{4}} İyi alışverişler!',
+    example: ['Ayşe', 'Pamuklu Tişört ve 1 ürün daha', 'Örnek Mağaza', 'https://magaza.example.com/sepet/abc123'],
     quickReply: 'Bir daha gönderme',
   },
   sepet_indirim: {
@@ -99,6 +99,8 @@ function rawTemplateParams(name: AppTemplateName, ctx: TemplateContext, timeZone
       ctx.cartUrl,
     ];
   }
+  // Order follows each body's placeholders ({{1}}, {{2}}, ... in order of appearance).
+  if (name === 'sepet_hatirlatma_2') return [firstName, productSummary, storeName, ctx.cartUrl];
   return [firstName, storeName, productSummary, ctx.cartUrl];
 }
 
