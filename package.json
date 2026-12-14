@@ -6,7 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint .",
+    "lint": "eslint src test scripts @types *.config.*",
     "codegen": "graphql-codegen --config src/lib/ikas-client/codegen.ts",
     "build:watch": "tsc --watch",
     "prisma:init": "prisma generate && prisma db push",
