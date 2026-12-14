@@ -20,6 +20,8 @@ export type SendResult = {
   cancelled: number;
   skippedOverdue: number;
   retried: number;
+  /** Claimed inside quiet hours (late tick) and moved to the end of the window without an attempt. */
+  deferred: number;
 };
 
 const STUCK_SENDING_MINUTES = 10;
@@ -49,7 +51,7 @@ async function claimDueMessages(now: Date, limit: number): Promise<string[]> {
 }
 
 export async function sendDueMessages(deps: SendDeps, now: Date, batchSize = 100): Promise<SendResult> {
-  const result: SendResult = { claimed: 0, sent: 0, failed: 0, cancelled: 0, skippedOverdue: 0, retried: 0 };
+  const result: SendResult = { claimed: 0, sent: 0, failed: 0, cancelled: 0, skippedOverdue: 0, retried: 0, deferred: 0 };
 
   // A message stuck in SENDING means the process died mid-send: the outcome is unknown, so never resend.
   await prisma.scheduledMessage.updateMany({
@@ -117,6 +119,7 @@ export async function sendDueMessages(deps: SendDeps, now: Date, batchSize = 100
     const freshCart = async () => prisma.recoveryCart.findUniqueOrThrow({ where: { id: message.recoveryCartId } });
     let cart = await freshCart();
 
+    // Measured from the message's own sendAt, so a message deferred out of quiet hours is not skipped at its new time.
     if (message.sendAt.getTime() < now.getTime() - serverConfig.overdueMinutes * 60_000) {
       return finish(message, 'skippedOverdue', { status: 'SKIPPED_OVERDUE' });
     }
@@ -146,6 +149,14 @@ export async function sendDueMessages(deps: SendDeps, now: Date, batchSize = 100
     const customerId = cart.customerId;
     const phone = cart.phone;
     const retryCtx = { quietHours: flow.data.quietHours, timeZone };
+
+    // A late or backed-up tick must not message anyone at night: move to the end of the quiet window, no attempt counted.
+    const allowedAt = shiftOutOfQuietHours(now, flow.data.quietHours, timeZone);
+    if (allowedAt.getTime() !== now.getTime()) {
+      await prisma.scheduledMessage.update({ where: { id: message.id }, data: { status: 'PENDING', sendAt: allowedAt } });
+      result.deferred++;
+      return;
+    }
 
     // Consent can be withdrawn at any time; ikas is the source of truth.
     let gw: IkasGateway;
@@ -221,6 +232,11 @@ export async function sendDueMessages(deps: SendDeps, now: Date, batchSize = 100
     } catch {
       return finish(message, 'failed', { status: 'FAILED', error: 'template_params' });
     }
+
+    // Coupon delivery and ikas calls take time: an order or an opt-out may have arrived meanwhile.
+    cart = await freshCart();
+    const optedOutNow = (await prisma.optOut.findUnique({ where: { merchantId_phone: { merchantId, phone } } })) !== null;
+    if (cart.status !== 'TRACKING' || optedOutNow) return finish(message, 'cancelled', { status: 'CANCELLED' });
 
     let messageId: string;
     try {

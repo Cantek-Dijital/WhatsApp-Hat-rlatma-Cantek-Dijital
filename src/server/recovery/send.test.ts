@@ -458,6 +458,51 @@ describe('sendDueMessages', () => {
     expect(row.sendAt.toISOString()).toBe('2026-12-15T06:00:00.000Z');
   });
 
+  it('defers a late message that would go out inside quiet hours without counting an attempt', async () => {
+    const f = fakes();
+    const cart = await seedCart();
+    // Due 20:50 Istanbul, tick runs late at 21:10 (quiet hours 21:00-09:00).
+    const m = await seedMessage(cart.id, { sendAt: new Date('2026-12-14T17:50:00Z') });
+    const res = await sendDueMessages(f.deps, new Date('2026-12-14T18:10:00Z'));
+    expect(res).toMatchObject({ claimed: 1, sent: 0, deferred: 1, skippedOverdue: 0 });
+    const row = await msg(m.id);
+    expect(row).toMatchObject({ status: 'PENDING', attempts: 0 });
+    expect(row.sendAt.toISOString()).toBe('2026-12-15T06:00:00.000Z');
+    expect(f.gw.getCustomer).not.toHaveBeenCalled();
+    expect(f.meta.sendTemplate).not.toHaveBeenCalled();
+
+    // At 09:00 it goes out: the overdue rule is measured from the new sendAt.
+    const next = await sendDueMessages(f.deps, new Date('2026-12-15T06:00:30Z'));
+    expect(next.sent).toBe(1);
+    expect((await msg(m.id)).status).toBe('SENT');
+  });
+
+  it('cancels when the cart is recovered while the coupon is being delivered', async () => {
+    const f = fakes();
+    const cart = await seedCart();
+    const m = await seedMessage(cart.id, { stepIndex: 2 });
+    f.gw.addCustomerCoupon.mockImplementation(async () => {
+      await prisma.recoveryCart.update({ where: { id: cart.id }, data: { status: 'RECOVERED' } });
+    });
+    const res = await sendDueMessages(f.deps, NOW);
+    expect(res.cancelled).toBe(1);
+    expect((await msg(m.id)).status).toBe('CANCELLED');
+    expect(f.meta.sendTemplate).not.toHaveBeenCalled();
+  });
+
+  it('cancels when the phone opts out while the coupon is being delivered', async () => {
+    const f = fakes();
+    const cart = await seedCart();
+    const m = await seedMessage(cart.id, { stepIndex: 2 });
+    f.gw.addCustomerCoupon.mockImplementation(async () => {
+      await prisma.optOut.create({ data: { merchantId: MERCHANT, phone: PHONE, source: 'BUTTON' } });
+    });
+    const res = await sendDueMessages(f.deps, NOW);
+    expect(res.cancelled).toBe(1);
+    expect((await msg(m.id)).status).toBe('CANCELLED');
+    expect(f.meta.sendTemplate).not.toHaveBeenCalled();
+  });
+
   it('retries when metaFor throws', async () => {
     const f = fakes();
     const cart = await seedCart();
