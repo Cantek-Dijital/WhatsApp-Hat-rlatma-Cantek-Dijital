@@ -7,7 +7,7 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
 }
 
 model AuthToken {
@@ -26,4 +26,197 @@ model AuthToken {
   expireDate      DateTime
   refreshToken    String
   scope           String?
+}
+
+enum ConnectionStatus {
+  NOT_CONNECTED
+  VERIFIED
+  ERROR
+}
+
+enum TemplateStatus {
+  NOT_SUBMITTED
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum CartStatus {
+  TRACKING
+  SKIPPED
+  RECOVERED
+  EXPIRED
+  SUPERSEDED
+}
+
+enum SkipReason {
+  GUEST
+  NO_PHONE
+  NO_CONSENT
+  BELOW_MIN
+  OPTED_OUT
+}
+
+enum MessageStatus {
+  PENDING
+  SENDING
+  SENT
+  DELIVERED
+  READ
+  FAILED
+  CANCELLED
+  SKIPPED_OVERDUE
+}
+
+enum OptOutSource {
+  BUTTON
+  TEXT
+}
+
+model Merchant {
+  id               String    @id // ikas merchantId
+  authorizedAppId  String    @unique
+  storeName        String
+  storefrontUrl    String?
+  timezone         String    @default("Europe/Istanbul")
+  licenceActive    Boolean   @default(false)
+  licenceCheckedAt DateTime?
+  lastCaptureAt    DateTime?
+  uninstalledAt    DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+}
+
+model WhatsAppConnection {
+  id                String           @id @default(cuid())
+  merchantId        String           @unique
+  phoneNumberId     String?
+  wabaId            String?
+  accessTokenEnc    String?
+  accessTokenLast4  String?
+  appSecretEnc      String?
+  connectionKey     String           @unique
+  verifyToken       String
+  displayName       String?
+  qualityRating     String?
+  status            ConnectionStatus @default(NOT_CONNECTED)
+  webhookVerifiedAt DateTime?
+  lastVerifiedAt    DateTime?
+  lastError         String?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+}
+
+model WhatsAppTemplate {
+  id             String         @id @default(cuid())
+  merchantId     String
+  name           String
+  language       String
+  metaStatus     TemplateStatus @default(NOT_SUBMITTED)
+  metaTemplateId String?
+  rejectedReason String?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  @@unique([merchantId, name, language])
+}
+
+model FlowSettings {
+  id                 String   @id @default(cuid())
+  merchantId         String   @unique
+  enabled            Boolean  @default(false)
+  settingsJson       Json
+  campaignId         String?
+  campaignConfigHash String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+}
+
+model RecoveryCart {
+  id                  String            @id @default(cuid())
+  merchantId          String
+  cartId              String
+  customerId          String?
+  phone               String?
+  customerFirstName   String?
+  totalPrice          Decimal           @db.Decimal(12, 2)
+  currencyCode        String
+  productSummary      String?
+  lastActivityDate    DateTime
+  status              CartStatus
+  skipReason          SkipReason?
+  stepsSent           Int               @default(0)
+  couponCode          String?
+  recoveredOrderId    String?
+  recoveredTotal      Decimal?          @db.Decimal(12, 2)
+  recoveredWithCoupon Boolean           @default(false)
+  recoveredAt         DateTime?
+  anonymizedAt        DateTime?
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
+  messages            ScheduledMessage[]
+
+  @@unique([merchantId, cartId])
+  @@index([merchantId, status])
+  @@index([createdAt])
+}
+
+model ScheduledMessage {
+  id             String        @id @default(cuid())
+  recoveryCartId String
+  merchantId     String
+  stepIndex      Int
+  sendAt         DateTime
+  status         MessageStatus @default(PENDING)
+  attempts       Int           @default(0)
+  metaMessageId  String?       @unique
+  templateName   String?
+  error          String?
+  couponCode     String?
+  sentAt         DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  recoveryCart RecoveryCart @relation(fields: [recoveryCartId], references: [id], onDelete: Cascade)
+
+  @@unique([recoveryCartId, stepIndex])
+  @@index([status, sendAt])
+  @@index([merchantId, status])
+}
+
+model UsageCounter {
+  id           String @id @default(cuid())
+  merchantId   String
+  month        String // YYYY-MM
+  messagesSent Int    @default(0)
+
+  @@unique([merchantId, month])
+}
+
+model OptOut {
+  id           String       @id @default(cuid())
+  merchantId   String
+  phone        String
+  customerId   String?
+  source       OptOutSource
+  syncedToIkas Boolean      @default(false)
+  createdAt    DateTime     @default(now())
+
+  @@unique([merchantId, phone])
+}
+
+model DiscountGrant {
+  id         String   @id @default(cuid())
+  merchantId String
+  customerId String
+  couponCode String
+  createdAt  DateTime @default(now())
+
+  @@index([merchantId, customerId, createdAt])
+}
+
+model JobState {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
 }
