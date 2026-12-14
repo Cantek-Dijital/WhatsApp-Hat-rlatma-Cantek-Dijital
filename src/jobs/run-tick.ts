@@ -25,21 +25,29 @@ async function processMerchant(
   merchant: { id: string; licenceActive: boolean; licenceCheckedAt: Date | null; lastCaptureAt: Date | null },
   deps: TickDeps,
   now: Date,
-): Promise<void> {
+): Promise<boolean> {
   let gwPromise: Promise<IkasGateway> | null = null;
   const gateway = () => (gwPromise ??= deps.gatewayFor(merchant.id));
 
+  // Capture uses the last known licence state; a failed or throttled refresh must never block capture or the opt-out retry.
   let licenceActive = merchant.licenceActive;
-  if (!merchant.licenceCheckedAt || now.getTime() - merchant.licenceCheckedAt.getTime() > LICENCE_MAX_AGE_MS) {
+  let refreshFailed = false;
+  const stale = !merchant.licenceCheckedAt || now.getTime() - merchant.licenceCheckedAt.getTime() > LICENCE_MAX_AGE_MS;
+  if (stale) {
     // A failing refresh leaves licenceCheckedAt stale, so attempts get their own timestamp: at most one per hour.
     const key = `licence-refresh:${merchant.id}`;
     const attempt = await prisma.jobState.findUnique({ where: { key } });
-    if (attempt && now.getTime() - new Date(attempt.value).getTime() < LICENCE_RETRY_MS) return;
-    try {
-      licenceActive = await refreshLicence(merchant.id, await gateway());
-    } finally {
-      const value = now.toISOString();
-      await prisma.jobState.upsert({ where: { key }, create: { key, value }, update: { value } });
+    const refreshDue = !attempt || now.getTime() - new Date(attempt.value).getTime() >= LICENCE_RETRY_MS;
+    if (refreshDue) {
+      try {
+        licenceActive = await refreshLicence(merchant.id, await gateway());
+      } catch (error) {
+        refreshFailed = true;
+        console.error(`[tick] merchant ${merchant.id} licence refresh failed:`, describeError(error));
+      } finally {
+        const value = now.toISOString();
+        await prisma.jobState.upsert({ where: { key }, create: { key, value }, update: { value } });
+      }
     }
   }
 
@@ -49,6 +57,7 @@ async function processMerchant(
   }
 
   await retryOptOutsThrottled(merchant.id, now, gateway);
+  return refreshFailed;
 }
 
 /** Retries unsynced opt-outs at most once per capture interval, and only creates a gateway when there is something to retry. */
@@ -88,7 +97,7 @@ async function runLocked(deps: TickDeps): Promise<Omit<TickResult, 'locked'>> {
   let captureErrors = 0;
   for (const merchant of merchants) {
     try {
-      await processMerchant(merchant, deps, now);
+      if (await processMerchant(merchant, deps, now)) captureErrors++;
     } catch (error) {
       captureErrors++;
       console.error(`[tick] merchant ${merchant.id} failed:`, describeError(error));

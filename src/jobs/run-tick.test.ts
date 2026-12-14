@@ -124,20 +124,26 @@ describe('runTick', () => {
     expect((await prisma.merchant.findUniqueOrThrow({ where: { id: 'm1' } })).licenceActive).toBe(false);
   });
 
-  it('retries a failing licence refresh at most once per hour', async () => {
+  it('keeps capturing while a failing licence refresh is throttled to once per hour', async () => {
     await seedMerchant('m1', { licenceCheckedAt: new Date(NOW.getTime() - 7 * 3_600_000) });
-    const gatewayFor = vi.fn(async () => {
-      throw new Error('token revoked');
-    });
-    const at = (ms: number) => ({ ...makeDeps({}), gatewayFor, now: () => new Date(NOW.getTime() + ms) });
+    const gw = fakeGateway([cart('chk1')]);
+    gw.getLicenceActive.mockRejectedValue(new Error('token revoked'));
+    const at = (ms: number) => ({ ...makeDeps({ m1: gw }), now: () => new Date(NOW.getTime() + ms) });
 
     expect((await runTick(at(0))).captureErrors).toBe(1);
+    expect(await prisma.recoveryCart.count({ where: { merchantId: 'm1', status: 'TRACKING' } })).toBe(1);
+
+    // +1 min: refresh throttled (no new error), capture still runs (not due yet at 1 min, so force it due)
+    await prisma.merchant.update({ where: { id: 'm1' }, data: { lastCaptureAt: null } });
+    await prisma.recoveryCart.deleteMany();
     expect((await runTick(at(60_000))).captureErrors).toBe(0);
+    expect(await prisma.recoveryCart.count({ where: { merchantId: 'm1', status: 'TRACKING' } })).toBe(1);
+
     await runTick(at(5 * 60_000));
-    expect(gatewayFor).toHaveBeenCalledTimes(1);
+    expect(gw.getLicenceActive).toHaveBeenCalledTimes(1);
 
     await runTick(at(61 * 60_000));
-    expect(gatewayFor).toHaveBeenCalledTimes(2);
+    expect(gw.getLicenceActive).toHaveBeenCalledTimes(2);
   });
 
   it('does not touch ikas for a merchant whose capture is not due and licence is fresh', async () => {
