@@ -48,12 +48,3 @@ export async function refreshLicence(merchantId: string, gw: IkasGateway): Promi
   });
   return active;
 }
-
-/** PAID -> active, PAYMENT_FAILED -> inactive, anything else leaves the licence unchanged. */
-export async function setLicenceFromPayment(merchantId: string, paymentStatus: string): Promise<void> {
-  if (paymentStatus !== 'PAID' && paymentStatus !== 'PAYMENT_FAILED') return;
-  await prisma.merchant.updateMany({
-    where: { id: merchantId },
-    data: { licenceActive: paymentStatus === 'PAID', licenceCheckedAt: new Date() },
-  });
-}

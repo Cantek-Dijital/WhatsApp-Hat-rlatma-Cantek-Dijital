@@ -3,7 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { serverConfig } from '@/server/config';
 import type { IkasGateway } from '@/server/ikas/gateway';
 import { resetDb } from '../../../test/reset-db';
-import { onMerchantAuthorized, refreshLicence, setLicenceFromPayment } from './onboarding';
+import { onMerchantAuthorized, refreshLicence } from './onboarding';
 
 function fakeGateway(overrides: Partial<IkasGateway> = {}): IkasGateway {
   return {
@@ -71,21 +71,5 @@ describe('licence', () => {
     expect(row.licenceActive).toBe(false);
     expect(row.licenceCheckedAt).not.toBeNull();
     expect(gw.getLicenceActive).toHaveBeenCalledWith('a1');
-  });
-
-  it('setLicenceFromPayment maps statuses', async () => {
-    const active = async () => (await prisma.merchant.findUniqueOrThrow({ where: { id: 'm1' } })).licenceActive;
-    await setLicenceFromPayment('m1', 'PAID');
-    expect(await active()).toBe(true);
-    await setLicenceFromPayment('m1', 'WAITING_FOR_PAYMENT');
-    expect(await active()).toBe(true);
-    await setLicenceFromPayment('m1', 'PAYMENT_FAILED');
-    expect(await active()).toBe(false);
-    await setLicenceFromPayment('m1', 'WAITING_FOR_PAYMENT');
-    expect(await active()).toBe(false);
-  });
-
-  it('setLicenceFromPayment ignores unknown merchants', async () => {
-    await expect(setLicenceFromPayment('nope', 'PAID')).resolves.toBeUndefined();
   });
 });

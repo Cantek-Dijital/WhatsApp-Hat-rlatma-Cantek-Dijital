@@ -109,6 +109,7 @@ export async function saveConnection(
         : {}),
     },
   });
+  if (credentialsChanged) await disableFlow(merchantId);
   return toView(updated);
 }
 
@@ -122,17 +123,17 @@ export async function verifyConnection(merchantId: string, client?: MetaClient):
   let meta = client ?? null;
   if (!meta) {
     if (!row.phoneNumberId || !row.wabaId || !row.accessTokenEnc) {
-      const updated = await prisma.whatsAppConnection.update({
-        where: { merchantId },
-        data: { status: 'ERROR', lastError: 'Telefon numarası kimliği, WABA kimliği ve erişim anahtarı gerekli' },
-      });
-      return toView(updated);
+      await markConnectionError(merchantId, 'Telefon numarası kimliği, WABA kimliği ve erişim anahtarı gerekli');
+      return getConnectionView(merchantId);
     }
-    meta = createMetaClient({
-      phoneNumberId: row.phoneNumberId,
-      wabaId: row.wabaId,
-      accessToken: decryptSecret(row.accessTokenEnc),
-    });
+    let accessToken: string;
+    try {
+      accessToken = decryptSecret(row.accessTokenEnc);
+    } catch {
+      await markConnectionError(merchantId, DECRYPT_FAILED);
+      return getConnectionView(merchantId);
+    }
+    meta = createMetaClient({ phoneNumberId: row.phoneNumberId, wabaId: row.wabaId, accessToken });
   }
 
   try {
@@ -149,22 +150,22 @@ export async function verifyConnection(merchantId: string, client?: MetaClient):
     });
     return toView(updated);
   } catch (error) {
-    const updated = await prisma.whatsAppConnection.update({
-      where: { merchantId },
-      data: { status: 'ERROR', lastError: safeErrorMessage(error) },
-    });
-    return toView(updated);
+    await markConnectionError(merchantId, safeErrorMessage(error));
+    return getConnectionView(merchantId);
   }
 }
 
 export async function getMetaClientForMerchant(merchantId: string): Promise<MetaClient | null> {
   const row = await prisma.whatsAppConnection.findUnique({ where: { merchantId } });
   if (!row || row.status !== 'VERIFIED' || !row.phoneNumberId || !row.wabaId || !row.accessTokenEnc) return null;
-  return createMetaClient({
-    phoneNumberId: row.phoneNumberId,
-    wabaId: row.wabaId,
-    accessToken: decryptSecret(row.accessTokenEnc),
-  });
+  let accessToken: string;
+  try {
+    accessToken = decryptSecret(row.accessTokenEnc);
+  } catch {
+    await markConnectionError(merchantId, DECRYPT_FAILED);
+    return null;
+  }
+  return createMetaClient({ phoneNumberId: row.phoneNumberId, wabaId: row.wabaId, accessToken });
 }
 
 export async function getAppSecretForConnectionKey(
@@ -179,14 +180,20 @@ export async function getAppSecretForConnectionKey(
   };
 }
 
+async function disableFlow(merchantId: string): Promise<void> {
+  const current = await loadFlowSettings(merchantId);
+  if (current.enabled) await saveFlowSettings(merchantId, { enabled: false, data: current.data });
+}
+
 export async function markConnectionError(merchantId: string, reason: string): Promise<void> {
   await prisma.whatsAppConnection.updateMany({
     where: { merchantId },
     data: { status: 'ERROR', lastError: reason.slice(0, MAX_ERROR_LENGTH) },
   });
-  const current = await loadFlowSettings(merchantId);
-  await saveFlowSettings(merchantId, { enabled: false, data: current.data });
+  await disableFlow(merchantId);
 }
+
+const DECRYPT_FAILED = 'Kimlik bilgileri çözülemedi';
 
 type TemplateRowStatus = TemplateView['status'];
 

@@ -115,6 +115,54 @@ describe('getMetaClientForMerchant / getAppSecretForConnectionKey', () => {
   });
 });
 
+describe('credential failures disable the flow', () => {
+  async function enabledFlowWithPending() {
+    await saveFlowSettings('m1', { enabled: true, data: DEFAULT_FLOW_SETTINGS });
+    const cart = await prisma.recoveryCart.create({
+      data: { merchantId: 'm1', cartId: 'c1', totalPrice: 100, currencyCode: 'TRY', lastActivityDate: new Date(), status: 'TRACKING' },
+    });
+    await prisma.scheduledMessage.create({ data: { recoveryCartId: cart.id, merchantId: 'm1', stepIndex: 0, sendAt: new Date() } });
+  }
+  const expectDisabled = async () => {
+    expect((await loadFlowSettings('m1')).enabled).toBe(false);
+    expect((await prisma.scheduledMessage.findFirstOrThrow()).status).toBe('CANCELLED');
+  };
+
+  it('credential change on an enabled flow disables it and cancels pending messages', async () => {
+    await saveConnection('m1', input);
+    await verifyConnection('m1', fakeMeta());
+    await enabledFlowWithPending();
+    await saveConnection('m1', { phoneNumberId: 'PN9', wabaId: 'W1' });
+    await expectDisabled();
+  });
+
+  it('a failed verification disables the flow', async () => {
+    await saveConnection('m1', input);
+    await enabledFlowWithPending();
+    await verifyConnection('m1', fakeMeta({ getPhoneNumber: vi.fn(async () => { throw new MetaApiError('x', { code: 190, httpStatus: 401 }); }) }));
+    await expectDisabled();
+  });
+
+  it('corrupted ciphertext: verifyConnection reports ERROR and disables the flow', async () => {
+    await saveConnection('m1', input);
+    await enabledFlowWithPending();
+    await prisma.whatsAppConnection.update({ where: { merchantId: 'm1' }, data: { accessTokenEnc: 'v1:bad:bad:bad' } });
+    const v = await verifyConnection('m1');
+    expect(v).toMatchObject({ status: 'ERROR', lastError: 'Kimlik bilgileri çözülemedi' });
+    await expectDisabled();
+  });
+
+  it('corrupted ciphertext: getMetaClientForMerchant returns null and marks ERROR', async () => {
+    await saveConnection('m1', input);
+    await verifyConnection('m1', fakeMeta());
+    await enabledFlowWithPending();
+    await prisma.whatsAppConnection.update({ where: { merchantId: 'm1' }, data: { accessTokenEnc: 'garbage' } });
+    expect(await getMetaClientForMerchant('m1')).toBeNull();
+    expect(await getConnectionView('m1')).toMatchObject({ status: 'ERROR', lastError: 'Kimlik bilgileri çözülemedi' });
+    await expectDisabled();
+  });
+});
+
 describe('markConnectionError', () => {
   it('sets ERROR, disables the flow and cancels pending messages', async () => {
     await saveConnection('m1', input);

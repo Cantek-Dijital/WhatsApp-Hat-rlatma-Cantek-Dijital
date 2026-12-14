@@ -1,5 +1,7 @@
 import { IkasWebhook, WebhookPaymentData } from '@/types/subscription';
-import { setLicenceFromPayment } from '@/server/merchant/onboarding';
+import { prisma } from '@/lib/prisma';
+import { createIkasGateway } from '@/server/ikas/gateway';
+import { refreshLicence } from '@/server/merchant/onboarding';
 import { NextRequest, NextResponse } from 'next/server';
 
 /**
@@ -36,7 +38,12 @@ export async function POST(request: NextRequest) {
       paymentId: paymentData.paymentId,
     });
 
-    await setLicenceFromPayment(paymentData.merchantId, paymentData.paymentStatus);
+    // The webhook is public and unauthenticated: use it only as a trigger and let ikas stay
+    // the source of truth for the licence. Unknown merchants are a silent no-op.
+    const merchant = await prisma.merchant.findUnique({ where: { id: String(paymentData.merchantId) } });
+    if (merchant) {
+      await refreshLicence(merchant.id, await createIkasGateway(merchant.authorizedAppId));
+    }
 
     // Handle different payment statuses
     switch (paymentData.paymentStatus) {
