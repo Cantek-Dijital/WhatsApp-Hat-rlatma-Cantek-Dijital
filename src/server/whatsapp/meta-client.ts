@@ -1,0 +1,180 @@
+import { serverConfig } from '../config';
+import type { AppTemplateDefinition } from './templates';
+
+const AUTH_CODES = new Set([190]);
+const TRANSIENT_CODES = new Set([4, 80007, 130429]);
+
+export class MetaApiError extends Error {
+  code: number | null;
+  httpStatus: number | null;
+  isAuthError: boolean;
+  isTransient: boolean;
+
+  constructor(message: string, opts: { code: number | null; httpStatus: number | null; networkError?: boolean }) {
+    super(message);
+    this.name = 'MetaApiError';
+    this.code = opts.code;
+    this.httpStatus = opts.httpStatus;
+    this.isAuthError =
+      (opts.code !== null && AUTH_CODES.has(opts.code)) || opts.httpStatus === 401 || opts.httpStatus === 403;
+    this.isTransient =
+      !this.isAuthError &&
+      (opts.networkError === true ||
+        (opts.httpStatus !== null && (opts.httpStatus >= 500 || opts.httpStatus === 429)) ||
+        (opts.code !== null && TRANSIENT_CODES.has(opts.code)));
+  }
+}
+
+export interface MetaClient {
+  getPhoneNumber(): Promise<{ displayPhoneNumber: string; verifiedName: string; qualityRating: string | null }>;
+  sendTemplate(args: {
+    to: string;
+    name: string;
+    language: string;
+    bodyParams: string[];
+    optOutPayload: string | null;
+  }): Promise<{ messageId: string }>;
+  sendText(args: { to: string; body: string }): Promise<{ messageId: string }>;
+  createTemplate(def: AppTemplateDefinition): Promise<{ id: string; status: string }>;
+  listTemplates(names: string[]): Promise<
+    Array<{ id: string; name: string; language: string; status: string; rejectedReason: string | null }>
+  >;
+}
+
+type Json = Record<string, unknown>;
+
+function asRecord(v: unknown): Json | null {
+  return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Json) : null;
+}
+
+export function createMetaClient(args: {
+  phoneNumberId: string;
+  wabaId: string;
+  accessToken: string;
+  version?: string;
+  fetchImpl?: typeof fetch;
+}): MetaClient {
+  const { phoneNumberId, wabaId, accessToken } = args;
+  const base = `https://graph.facebook.com/${args.version ?? serverConfig.metaGraphApiVersion}`;
+  const doFetch = args.fetchImpl ?? fetch;
+
+  const scrub = (text: string) => (accessToken ? text.split(accessToken).join('[redacted]') : text);
+
+  async function request(method: 'GET' | 'POST', path: string, body?: unknown): Promise<Json> {
+    let res: Response;
+    try {
+      res = await doFetch(`${base}${path}`, {
+        method,
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        },
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+      });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : 'network error';
+      throw new MetaApiError(scrub(`Meta request failed: ${msg}`), { code: null, httpStatus: null, networkError: true });
+    }
+
+    let payload: Json | null = null;
+    try {
+      payload = asRecord(await res.json());
+    } catch {
+      payload = null;
+    }
+
+    if (!res.ok) {
+      const err = asRecord(payload?.error);
+      const code = typeof err?.code === 'number' ? err.code : null;
+      const message = typeof err?.message === 'string' ? err.message : `HTTP ${res.status}`;
+      throw new MetaApiError(scrub(`Meta API error: ${message}`), { code, httpStatus: res.status });
+    }
+    return payload ?? {};
+  }
+
+  function messageId(payload: Json): string {
+    const messages = payload.messages;
+    const first = Array.isArray(messages) ? asRecord(messages[0]) : null;
+    if (typeof first?.id !== 'string') {
+      throw new MetaApiError('Meta API returned no message id', { code: null, httpStatus: null });
+    }
+    return first.id;
+  }
+
+  return {
+    async getPhoneNumber() {
+      const p = await request('GET', `/${phoneNumberId}?fields=display_phone_number,verified_name,quality_rating`);
+      return {
+        displayPhoneNumber: String(p.display_phone_number ?? ''),
+        verifiedName: String(p.verified_name ?? ''),
+        qualityRating: typeof p.quality_rating === 'string' ? p.quality_rating : null,
+      };
+    },
+
+    async sendTemplate({ to, name, language, bodyParams, optOutPayload }) {
+      const components: unknown[] = [
+        { type: 'body', parameters: bodyParams.map((text) => ({ type: 'text', text })) },
+      ];
+      if (optOutPayload !== null) {
+        components.push({
+          type: 'button',
+          sub_type: 'quick_reply',
+          index: '0',
+          parameters: [{ type: 'payload', payload: optOutPayload }],
+        });
+      }
+      const p = await request('POST', `/${phoneNumberId}/messages`, {
+        messaging_product: 'whatsapp',
+        to,
+        type: 'template',
+        template: { name, language: { code: language }, components },
+      });
+      return { messageId: messageId(p) };
+    },
+
+    async sendText({ to, body }) {
+      const p = await request('POST', `/${phoneNumberId}/messages`, {
+        messaging_product: 'whatsapp',
+        to,
+        type: 'text',
+        text: { body },
+      });
+      return { messageId: messageId(p) };
+    },
+
+    async createTemplate(def) {
+      const p = await request('POST', `/${wabaId}/message_templates`, {
+        name: def.name,
+        language: def.language,
+        category: def.category,
+        components: [
+          { type: 'BODY', text: def.body, example: { body_text: [def.example] } },
+          { type: 'BUTTONS', buttons: [{ type: 'QUICK_REPLY', text: def.quickReply }] },
+        ],
+      });
+      return { id: String(p.id ?? ''), status: String(p.status ?? '') };
+    },
+
+    async listTemplates(names) {
+      const p = await request(
+        'GET',
+        `/${wabaId}/message_templates?fields=id,name,language,status,rejected_reason&limit=200`,
+      );
+      const wanted = new Set(names);
+      const data = Array.isArray(p.data) ? p.data : [];
+      const out: Array<{ id: string; name: string; language: string; status: string; rejectedReason: string | null }> = [];
+      for (const item of data) {
+        const t = asRecord(item);
+        if (!t || typeof t.name !== 'string' || !wanted.has(t.name)) continue;
+        out.push({
+          id: String(t.id ?? ''),
+          name: t.name,
+          language: String(t.language ?? ''),
+          status: String(t.status ?? ''),
+          rejectedReason: typeof t.rejected_reason === 'string' && t.rejected_reason !== 'NONE' ? t.rejected_reason : null,
+        });
+      }
+      return out;
+    },
+  };
+}

@@ -1,0 +1,65 @@
+import { createHmac } from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+import { parseMetaWebhook, verifyMetaSignature } from './webhook';
+
+const SECRET = 'app-secret';
+const body = '{"a":1}';
+const sig = 'sha256=' + createHmac('sha256', SECRET).update(body).digest('hex');
+
+describe('verifyMetaSignature', () => {
+  it('accepts a correct signature', () => {
+    expect(verifyMetaSignature(body, sig, SECRET)).toBe(true);
+  });
+  it('rejects wrong, missing or malformed headers', () => {
+    expect(verifyMetaSignature(body, sig.replace(/.$/, '0'), SECRET)).toBe(false);
+    expect(verifyMetaSignature(body, null, SECRET)).toBe(false);
+    expect(verifyMetaSignature(body, 'sha256=zz', SECRET)).toBe(false);
+    expect(verifyMetaSignature(body, sig, 'other')).toBe(false);
+    expect(verifyMetaSignature(body + ' ', sig, SECRET)).toBe(false);
+  });
+});
+
+function wrap(value: unknown) {
+  return { object: 'whatsapp_business_account', entry: [{ changes: [{ field: 'messages', value }] }] };
+}
+
+describe('parseMetaWebhook', () => {
+  it('parses button, interactive and text messages', () => {
+    const events = parseMetaWebhook(
+      wrap({
+        messages: [
+          { from: '905321234567', type: 'button', button: { payload: 'OPT_OUT', text: 'Bir daha gönderme' } },
+          { from: '905321234568', type: 'interactive', interactive: { type: 'button_reply', button_reply: { id: 'OPT_OUT' } } },
+          { from: '905321234569', type: 'text', text: { body: 'Dur' } },
+        ],
+      }),
+    );
+    expect(events).toEqual([
+      { kind: 'message', from: '905321234567', text: null, buttonPayload: 'OPT_OUT' },
+      { kind: 'message', from: '905321234568', text: null, buttonPayload: 'OPT_OUT' },
+      { kind: 'message', from: '905321234569', text: 'Dur', buttonPayload: null },
+    ]);
+  });
+
+  it('parses statuses', () => {
+    const events = parseMetaWebhook(
+      wrap({
+        statuses: [
+          { id: 'wamid.1', status: 'delivered' },
+          { id: 'wamid.2', status: 'failed', errors: [{ code: 131026, title: 'Message undeliverable' }] },
+          { id: 'wamid.3', status: 'deleted' },
+        ],
+      }),
+    );
+    expect(events).toEqual([
+      { kind: 'status', messageId: 'wamid.1', status: 'delivered', errorTitle: null },
+      { kind: 'status', messageId: 'wamid.2', status: 'failed', errorTitle: 'Message undeliverable' },
+    ]);
+  });
+
+  it('returns [] for unexpected shapes without throwing', () => {
+    for (const b of [null, undefined, 'x', 5, {}, { entry: 'x' }, { entry: [null, { changes: 3 }] }, wrap(null), wrap({ messages: 'x' })]) {
+      expect(parseMetaWebhook(b)).toEqual([]);
+    }
+  });
+});

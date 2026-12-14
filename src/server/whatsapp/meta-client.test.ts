@@ -1,0 +1,181 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createMetaClient, MetaApiError } from './meta-client';
+import { APP_TEMPLATES } from './templates';
+
+const TOKEN = 'EAAG-super-secret-token';
+
+function jsonResponse(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+}
+
+function makeClient(fetchImpl: typeof fetch) {
+  return createMetaClient({ phoneNumberId: 'PN1', wabaId: 'WABA1', accessToken: TOKEN, fetchImpl });
+}
+
+describe('sendTemplate', () => {
+  it('posts the template with body params and the opt-out quick reply', async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse(200, { messages: [{ id: 'wamid.1' }] }));
+    const client = makeClient(fetchImpl as unknown as typeof fetch);
+    const res = await client.sendTemplate({
+      to: '+905321234567',
+      name: 'sepet_hatirlatma_1',
+      language: 'tr',
+      bodyParams: ['Ayşe', 'Mağaza', 'Ürün', 'https://x.test'],
+      optOutPayload: 'OPT_OUT',
+    });
+    expect(res).toEqual({ messageId: 'wamid.1' });
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('https://graph.facebook.com/v23.0/PN1/messages');
+    expect(init.method).toBe('POST');
+    expect((init.headers as Record<string, string>).Authorization).toBe(`Bearer ${TOKEN}`);
+    const body = JSON.parse(init.body as string);
+    expect(body.messaging_product).toBe('whatsapp');
+    expect(body.template.name).toBe('sepet_hatirlatma_1');
+    expect(body.template.language.code).toBe('tr');
+    expect(body.template.components).toEqual([
+      {
+        type: 'body',
+        parameters: ['Ayşe', 'Mağaza', 'Ürün', 'https://x.test'].map((text) => ({ type: 'text', text })),
+      },
+      { type: 'button', sub_type: 'quick_reply', index: '0', parameters: [{ type: 'payload', payload: 'OPT_OUT' }] },
+    ]);
+  });
+
+  it('omits the button component when optOutPayload is null', async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse(200, { messages: [{ id: 'wamid.2' }] }));
+    const client = makeClient(fetchImpl as unknown as typeof fetch);
+    await client.sendTemplate({ to: '+90', name: 'n', language: 'tr', bodyParams: ['a'], optOutPayload: null });
+    const body = JSON.parse((fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
+    expect(body.template.components).toHaveLength(1);
+    expect(body.template.components[0].type).toBe('body');
+  });
+
+  it('honours a version override', async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse(200, { messages: [{ id: 'w' }] }));
+    const client = createMetaClient({
+      phoneNumberId: 'PN1',
+      wabaId: 'W',
+      accessToken: TOKEN,
+      version: 'v25.0',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    await client.sendText({ to: '+90', body: 'hi' });
+    expect((fetchImpl.mock.calls[0] as unknown as [string])[0]).toBe('https://graph.facebook.com/v25.0/PN1/messages');
+  });
+});
+
+describe('error classification', () => {
+  async function failure(fetchImpl: typeof fetch): Promise<MetaApiError> {
+    const client = makeClient(fetchImpl);
+    try {
+      await client.sendText({ to: '+90', body: 'x' });
+    } catch (e) {
+      return e as MetaApiError;
+    }
+    throw new Error('expected failure');
+  }
+
+  it('code 190 + 401 is an auth error, not transient', async () => {
+    const err = await failure((async () =>
+      jsonResponse(401, { error: { code: 190, message: 'Invalid OAuth access token' } })) as unknown as typeof fetch);
+    expect(err).toBeInstanceOf(MetaApiError);
+    expect(err.isAuthError).toBe(true);
+    expect(err.isTransient).toBe(false);
+    expect(err.code).toBe(190);
+    expect(err.httpStatus).toBe(401);
+  });
+
+  it('503 is transient', async () => {
+    const err = await failure((async () => jsonResponse(503, { error: { message: 'down' } })) as unknown as typeof fetch);
+    expect(err.isTransient).toBe(true);
+    expect(err.isAuthError).toBe(false);
+  });
+
+  it('rate-limit codes are transient', async () => {
+    for (const code of [4, 80007, 130429]) {
+      const err = await failure((async () => jsonResponse(400, { error: { code, message: 'rl' } })) as unknown as typeof fetch);
+      expect(err.isTransient).toBe(true);
+    }
+  });
+
+  it('code 131026 is neither auth nor transient', async () => {
+    const err = await failure((async () =>
+      jsonResponse(400, { error: { code: 131026, message: 'Message undeliverable' } })) as unknown as typeof fetch);
+    expect(err.isAuthError).toBe(false);
+    expect(err.isTransient).toBe(false);
+    expect(err.code).toBe(131026);
+  });
+
+  it('a rejected fetch is transient', async () => {
+    const err = await failure((async () => {
+      throw new TypeError('fetch failed');
+    }) as unknown as typeof fetch);
+    expect(err.isTransient).toBe(true);
+    expect(err.httpStatus).toBeNull();
+    expect(err.code).toBeNull();
+  });
+
+  it('never leaks the access token in messages', async () => {
+    const e1 = await failure((async () =>
+      jsonResponse(401, { error: { code: 190, message: `Token ${TOKEN} is invalid` } })) as unknown as typeof fetch);
+    const e2 = await failure((async () => {
+      throw new Error(`connect failed for Bearer ${TOKEN}`);
+    }) as unknown as typeof fetch);
+    expect(e1.message).not.toContain(TOKEN);
+    expect(e2.message).not.toContain(TOKEN);
+  });
+});
+
+describe('createTemplate / listTemplates / getPhoneNumber', () => {
+  it('createTemplate posts BODY and QUICK_REPLY button components', async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse(200, { id: 'T1', status: 'PENDING' }));
+    const client = makeClient(fetchImpl as unknown as typeof fetch);
+    const def = APP_TEMPLATES.sepet_indirim;
+    const res = await client.createTemplate(def);
+    expect(res).toEqual({ id: 'T1', status: 'PENDING' });
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('https://graph.facebook.com/v23.0/WABA1/message_templates');
+    const body = JSON.parse(init.body as string);
+    expect(body.name).toBe('sepet_indirim');
+    expect(body.language).toBe('tr');
+    expect(body.category).toBe('MARKETING');
+    expect(body.components).toEqual([
+      { type: 'BODY', text: def.body, example: { body_text: [def.example] } },
+      { type: 'BUTTONS', buttons: [{ type: 'QUICK_REPLY', text: 'Bir daha gönderme' }] },
+    ]);
+  });
+
+  it('listTemplates maps and filters by name', async () => {
+    const fetchImpl = vi.fn(async () =>
+      jsonResponse(200, {
+        data: [
+          { id: '1', name: 'sepet_indirim', language: 'tr', status: 'REJECTED', rejected_reason: 'INVALID_FORMAT' },
+          { id: '2', name: 'other', language: 'tr', status: 'APPROVED' },
+          { id: '3', name: 'sepet_hatirlatma_1', language: 'tr', status: 'APPROVED' },
+        ],
+      }),
+    );
+    const client = makeClient(fetchImpl as unknown as typeof fetch);
+    const res = await client.listTemplates(['sepet_indirim', 'sepet_hatirlatma_1']);
+    expect(res).toEqual([
+      { id: '1', name: 'sepet_indirim', language: 'tr', status: 'REJECTED', rejectedReason: 'INVALID_FORMAT' },
+      { id: '3', name: 'sepet_hatirlatma_1', language: 'tr', status: 'APPROVED', rejectedReason: null },
+    ]);
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toContain('https://graph.facebook.com/v23.0/WABA1/message_templates?');
+    expect(init.method).toBe('GET');
+  });
+
+  it('getPhoneNumber maps fields', async () => {
+    const fetchImpl = vi.fn(async () =>
+      jsonResponse(200, { display_phone_number: '+90 532 123 45 67', verified_name: 'Shop', quality_rating: 'GREEN' }),
+    );
+    const client = makeClient(fetchImpl as unknown as typeof fetch);
+    expect(await client.getPhoneNumber()).toEqual({
+      displayPhoneNumber: '+90 532 123 45 67',
+      verifiedName: 'Shop',
+      qualityRating: 'GREEN',
+    });
+    expect((fetchImpl.mock.calls[0] as unknown as [string])[0]).toContain('https://graph.facebook.com/v23.0/PN1?fields=');
+  });
+});

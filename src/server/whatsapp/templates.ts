@@ -1,1 +1,94 @@
 export type AppTemplateName = 'sepet_hatirlatma_1' | 'sepet_hatirlatma_2' | 'sepet_indirim';
+
+export type AppTemplateDefinition = {
+  name: AppTemplateName;
+  language: 'tr';
+  category: 'MARKETING';
+  body: string;
+  example: string[];
+  quickReply: 'Bir daha gönderme';
+};
+
+export const APP_TEMPLATES: Record<AppTemplateName, AppTemplateDefinition> = {
+  sepet_hatirlatma_1: {
+    name: 'sepet_hatirlatma_1',
+    language: 'tr',
+    category: 'MARKETING',
+    body: 'Merhaba {{1}}, {{2}} mağazasındaki sepetinde ürünlerin seni bekliyor: {{3}}. Sepetine dönmek için: {{4}}',
+    example: ['Ayşe', 'Örnek Mağaza', 'Pamuklu Tişört ve 1 ürün daha', 'https://magaza.example.com/sepet/abc123'],
+    quickReply: 'Bir daha gönderme',
+  },
+  sepet_hatirlatma_2: {
+    name: 'sepet_hatirlatma_2',
+    language: 'tr',
+    category: 'MARKETING',
+    body: 'Merhaba {{1}}, {{3}} hâlâ {{2}} sepetinde. Siparişini tamamlamak için: {{4}}',
+    example: ['Ayşe', 'Örnek Mağaza', 'Pamuklu Tişört ve 1 ürün daha', 'https://magaza.example.com/sepet/abc123'],
+    quickReply: 'Bir daha gönderme',
+  },
+  sepet_indirim: {
+    name: 'sepet_indirim',
+    language: 'tr',
+    category: 'MARKETING',
+    body: 'Merhaba {{1}}, {{2}} sepetindeki ürünler için sana özel {{3}} indirim kodun: {{4}}. Kod {{5}} tarihine kadar geçerli. Sepetine dön: {{6}}',
+    example: [
+      'Ayşe',
+      'Örnek Mağaza',
+      '%10',
+      'WA-K7M4PX',
+      '15.12.2026 21:00',
+      'https://magaza.example.com/sepet/abc123',
+    ],
+    quickReply: 'Bir daha gönderme',
+  },
+};
+
+export type TemplateContext = {
+  firstName: string | null;
+  storeName: string;
+  productSummary: string;
+  cartUrl: string;
+  discountLabel?: string;
+  couponCode?: string;
+  validUntil?: Date;
+};
+
+const FALLBACK_NAME = 'değerli müşterimiz';
+
+/** Formats as `dd.MM.yyyy HH:mm` in the given IANA time zone. */
+function formatDateTime(date: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(date);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
+  return `${get('day')}.${get('month')}.${get('year')} ${get('hour')}:${get('minute')}`;
+}
+
+export function buildTemplateParams(name: AppTemplateName, ctx: TemplateContext, timeZone: string): string[] {
+  const firstName = ctx.firstName?.trim() || FALLBACK_NAME;
+  if (name === 'sepet_indirim') {
+    if (!ctx.discountLabel || !ctx.couponCode || !ctx.validUntil) {
+      throw new Error('sepet_indirim requires discountLabel, couponCode and validUntil');
+    }
+    return [
+      firstName,
+      ctx.storeName,
+      ctx.discountLabel,
+      ctx.couponCode,
+      formatDateTime(ctx.validUntil, timeZone),
+      ctx.cartUrl,
+    ];
+  }
+  return [firstName, ctx.storeName, ctx.productSummary, ctx.cartUrl];
+}
+
+export function formatDiscountLabel(type: 'RATIO' | 'FIXED_AMOUNT', value: number, currencyCode: string): string {
+  if (type === 'RATIO') return `%${value}`;
+  return `${value} ${currencyCode === 'TRY' ? 'TL' : currencyCode}`;
+}
