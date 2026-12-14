@@ -46,4 +46,22 @@ describe('anonymizeOldCarts', () => {
 
     expect(await anonymizeOldCarts(NOW)).toBe(0);
   });
+
+  it('treats exactly 90 days as still retained and anonymizes just beyond it', async () => {
+    const exact = await seed('exact', 90);
+    const beyond = await prisma.recoveryCart.update({
+      where: { id: (await seed('beyond', 90)).id },
+      data: { lastActivityDate: new Date(NOW.getTime() - 90 * DAY - 1) },
+    });
+
+    expect(await anonymizeOldCarts(NOW)).toBe(1);
+    expect((await prisma.recoveryCart.findUniqueOrThrow({ where: { id: exact.id } })).anonymizedAt).toBeNull();
+    expect((await prisma.recoveryCart.findUniqueOrThrow({ where: { id: beyond.id } })).anonymizedAt).toEqual(NOW);
+  });
+
+  it('honours a custom retentionDays', async () => {
+    await seed('a', 31);
+    await seed('b', 29);
+    expect(await anonymizeOldCarts(NOW, 30)).toBe(1);
+  });
 });

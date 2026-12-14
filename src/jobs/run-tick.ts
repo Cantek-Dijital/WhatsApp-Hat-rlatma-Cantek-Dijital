@@ -33,12 +33,29 @@ async function processMerchant(
     licenceActive = await refreshLicence(merchant.id, await gateway());
   }
 
-  const due = isCaptureDue(merchant.lastCaptureAt, now, serverConfig.captureIntervalMinutes);
-  if (!due) return;
+  if (isCaptureDue(merchant.lastCaptureAt, now, serverConfig.captureIntervalMinutes)) {
+    const { enabled } = await loadFlowSettings(merchant.id);
+    if (licenceActive && enabled) await captureMerchantCarts(merchant.id, await gateway(), now);
+  }
 
-  const { enabled } = await loadFlowSettings(merchant.id);
-  if (licenceActive && enabled) await captureMerchantCarts(merchant.id, await gateway(), now);
-  await retryUnsyncedOptOuts(merchant.id, await gateway());
+  await retryOptOutsThrottled(merchant.id, now, gateway);
+}
+
+/** Retries unsynced opt-outs at most once per capture interval, and only creates a gateway when there is something to retry. */
+async function retryOptOutsThrottled(merchantId: string, now: Date, gateway: () => Promise<IkasGateway>): Promise<void> {
+  if ((await prisma.optOut.count({ where: { merchantId, syncedToIkas: false } })) === 0) return;
+
+  const key = `optout-retry:${merchantId}`;
+  const state = await prisma.jobState.findUnique({ where: { key } });
+  const lastRun = state ? new Date(state.value) : null;
+  if (lastRun && !isCaptureDue(lastRun, now, serverConfig.captureIntervalMinutes)) return;
+
+  try {
+    await retryUnsyncedOptOuts(merchantId, await gateway());
+  } finally {
+    const value = now.toISOString();
+    await prisma.jobState.upsert({ where: { key }, create: { key, value }, update: { value } });
+  }
 }
 
 async function runRetentionOncePerDay(now: Date): Promise<number> {
@@ -78,7 +95,7 @@ async function runLocked(deps: TickDeps): Promise<Omit<TickResult, 'locked'>> {
  * if another tick holds it, this one does nothing.
  */
 export async function runTick(deps: TickDeps): Promise<TickResult> {
-  const lockClient = new Client({ connectionString: process.env.DATABASE_URL });
+  const lockClient = new Client({ connectionString: process.env.DATABASE_URL, keepAlive: true });
   lockClient.on('error', (error) => console.error('[tick] lock connection error:', describeError(error)));
   await lockClient.connect();
   try {

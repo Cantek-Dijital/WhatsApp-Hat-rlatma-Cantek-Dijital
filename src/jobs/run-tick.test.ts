@@ -131,22 +131,39 @@ describe('runTick', () => {
     expect(gw.listAbandonedCarts).not.toHaveBeenCalled();
   });
 
-  it('retries unsynced opt-outs only when capture is due, regardless of the flow switch', async () => {
-    await seedMerchant('due', { enabled: false });
-    await seedMerchant('notdue', { enabled: false, lastCaptureAt: new Date(NOW.getTime() - 60_000) });
-    for (const merchantId of ['due', 'notdue']) {
-      await prisma.optOut.create({ data: { merchantId, phone: '+905321234567', customerId: 'c1', source: 'TEXT' } });
-    }
-    const gateways = {
-      due: { ...fakeGateway(), setSmsUnsubscribed: vi.fn(async () => undefined) },
-      notdue: { ...fakeGateway(), setSmsUnsubscribed: vi.fn(async () => undefined) },
-    };
+  it('never creates a gateway for an inactive merchant without unsynced opt-outs', async () => {
+    await seedMerchant('inactive', { licenceActive: false });
+    await seedMerchant('disabled', { enabled: false });
+    await prisma.optOut.create({ data: { merchantId: 'disabled', phone: '+905321234567', source: 'TEXT', syncedToIkas: true } });
+    const gatewayFor = vi.fn(async () => fakeGateway() as unknown as IkasGateway);
 
-    await runTick(makeDeps(gateways));
+    const result = await runTick({ ...makeDeps({}), gatewayFor });
 
-    expect(gateways.due.setSmsUnsubscribed).toHaveBeenCalledWith('c1');
-    expect(gateways.notdue.setSmsUnsubscribed).not.toHaveBeenCalled();
-    expect((await prisma.optOut.findFirstOrThrow({ where: { merchantId: 'due' } })).syncedToIkas).toBe(true);
+    expect(gatewayFor).not.toHaveBeenCalled();
+    expect(result.captureErrors).toBe(0);
+  });
+
+  it('retries unsynced opt-outs regardless of the flow switch, at most once per capture interval', async () => {
+    await seedMerchant('m1', { enabled: false });
+    await prisma.optOut.create({ data: { merchantId: 'm1', phone: '+905321234567', customerId: 'c1', source: 'TEXT' } });
+    const gw = { ...fakeGateway(), setSmsUnsubscribed: vi.fn<() => Promise<void>>(async () => {
+      throw new Error('ikas down');
+    }) };
+
+    await runTick(makeDeps({ m1: gw }));
+    expect(gw.setSmsUnsubscribed).toHaveBeenCalledTimes(1);
+
+    // one minute later: throttled even though the sync failed
+    const soon = { ...makeDeps({ m1: gw }), now: () => new Date(NOW.getTime() + 60_000) };
+    await runTick(soon);
+    expect(gw.setSmsUnsubscribed).toHaveBeenCalledTimes(1);
+
+    // a capture interval later: retried, and now it succeeds
+    gw.setSmsUnsubscribed.mockImplementation(async () => undefined);
+    const later = { ...makeDeps({ m1: gw }), now: () => new Date(NOW.getTime() + 5 * 60_000) };
+    await runTick(later);
+    expect(gw.setSmsUnsubscribed).toHaveBeenCalledTimes(2);
+    expect((await prisma.optOut.findFirstOrThrow({ where: { merchantId: 'm1' } })).syncedToIkas).toBe(true);
   });
 
   it('runs retention once per day', async () => {
