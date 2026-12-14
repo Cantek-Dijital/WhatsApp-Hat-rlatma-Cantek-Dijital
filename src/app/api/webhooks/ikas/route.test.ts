@@ -46,6 +46,19 @@ describe('POST /api/webhooks/ikas', () => {
     expect(after.recoveredOrderId).toBe('o1');
   });
 
+  it('ignores an order/created payload without an order id', async () => {
+    await prisma.merchant.create({ data: { id: 'm1', authorizedAppId: 'a1', storeName: 'T' } });
+    const cart = await prisma.recoveryCart.create({
+      data: { merchantId: 'm1', cartId: 'chk1', totalPrice: 100, currencyCode: 'TRY', lastActivityDate: new Date(), status: 'TRACKING' },
+    });
+    const data = JSON.stringify({ checkoutId: 'chk1', totalFinalPrice: 5 });
+    const res = await POST(
+      req({ scope: 'store/order/created', merchantId: 'm1', data, signature: sign(data), authorizedAppId: 'a1' }),
+    );
+    expect(res.status).toBe(200);
+    expect((await prisma.recoveryCart.findUniqueOrThrow({ where: { id: cart.id } })).status).toBe('TRACKING');
+  });
+
   it('is a 200 no-op for an unknown merchant', async () => {
     const data = '{"id":"o1"}';
     const res = await POST(

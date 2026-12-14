@@ -52,6 +52,10 @@ export async function POST(request: NextRequest) {
     const now = new Date();
     if (webhook.scope === WebhookScope.ORDER_CREATED) {
       const order = getParsedIkasWebhookData(webhook, clientSecret) as WebhookOrder;
+      if (!order.id) {
+        console.warn('[ikas-webhook] order/created without order id; ignored');
+        return NextResponse.json({ success: true });
+      }
       // RecoveryCart.cartId holds the ikas checkout id; fall back to the cart id if the payload has no checkoutId.
       await handleOrderCreated(
         merchant.id,

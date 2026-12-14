@@ -52,14 +52,42 @@ describe('handleOrderCreated', () => {
     const cart = await makeCart();
     expect(await handleOrderCreated(M, order({ cartId: 'other' }), NOW)).toBe('recovered');
     expect((await prisma.recoveryCart.findUniqueOrThrow({ where: { id: cart.id } })).status).toBe('RECOVERED');
-    expect(await prisma.recoveryCart.count({ where: { merchantId: M, cartId: 'other' } })).toBe(0);
+    const early = await prisma.recoveryCart.findUnique({ where: { merchantId_cartId: { merchantId: M, cartId: 'other' } } });
+    expect(early).toMatchObject({ status: 'RECOVERED', stepsSent: 0, recoveredOrderId: 'o1' });
   });
 
-  it('does not match carts of another merchant or older than 7 days by customer', async () => {
-    await prisma.merchant.create({ data: { id: 'm2', authorizedAppId: 'app2', storeName: 'T2' } });
+  it.each(['SUPERSEDED', 'SKIPPED'] as const)('recovers the active cart when ordering from a %s checkout', async (status) => {
+    await prisma.recoveryCart.create({
+      data: {
+        merchantId: M, cartId: 'chkA', customerId: 'c1', totalPrice: 100, currencyCode: 'TRY',
+        lastActivityDate: new Date('2026-12-13T10:00:00Z'), status,
+      },
+    });
+    const b = await makeCart({ cartId: 'chkB' });
+    expect(await handleOrderCreated(M, order({ cartId: 'chkA', customerId: null }), NOW)).toBe('recovered');
+    expect((await prisma.recoveryCart.findUniqueOrThrow({ where: { id: b.id } })).status).toBe('RECOVERED');
+    expect(await prisma.scheduledMessage.count({ where: { recoveryCartId: b.id, status: 'PENDING' } })).toBe(0);
+    expect((await prisma.recoveryCart.findUniqueOrThrow({ where: { merchantId_cartId: { merchantId: M, cartId: 'chkA' } } })).status).toBe(status);
+  });
+
+  it('returns no-match for a SUPERSEDED checkout when no active cart exists', async () => {
+    await prisma.recoveryCart.create({
+      data: { merchantId: M, cartId: 'chkA', customerId: 'c1', totalPrice: 100, currencyCode: 'TRY', lastActivityDate: NOW, status: 'SUPERSEDED' },
+    });
+    expect(await handleOrderCreated(M, order({ cartId: 'chkA' }), NOW)).toBe('no-match');
+  });
+
+  it('does not match carts older than 7 days by customer', async () => {
     await makeCart({ lastActivityDate: new Date('2026-12-01T10:00:00Z') });
     expect(await handleOrderCreated(M, order({ cartId: null }), NOW)).toBe('no-match');
-    expect(await handleOrderCreated('m2', order({ cartId: null }), NOW)).toBe('no-match');
+  });
+
+  it("never touches another merchant's cart", async () => {
+    await prisma.merchant.create({ data: { id: 'm2', authorizedAppId: 'app2', storeName: 'T2' } });
+    const cart = await makeCart();
+    expect(await handleOrderCreated('m2', order(), NOW)).toBe('no-match');
+    expect((await prisma.recoveryCart.findUniqueOrThrow({ where: { id: cart.id } })).status).toBe('TRACKING');
+    expect(await prisma.scheduledMessage.count({ where: { recoveryCartId: cart.id, status: 'PENDING' } })).toBe(3);
   });
 
   it('marks recoveredWithCoupon when the order used the cart coupon', async () => {
