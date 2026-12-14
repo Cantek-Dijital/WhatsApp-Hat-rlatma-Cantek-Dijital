@@ -44,7 +44,7 @@ describe('isOptOutMessage', () => {
   it('detects the quick reply payload', () => {
     expect(isOptOutMessage({ text: null, buttonPayload: 'OPT_OUT' })).toEqual({ optOut: true, source: 'BUTTON' });
   });
-  it.each([' DUR ', 'Dur', 'İPTAL', 'iptal', 'STOP'])('detects stop word %j', (text) => {
+  it.each([' DUR ', 'Dur', 'DUR', 'İPTAL', 'iptal', 'IPTAL', 'Iptal', 'STOP'])('detects stop word %j', (text) => {
     expect(isOptOutMessage({ text, buttonPayload: null })).toEqual({ optOut: true, source: 'TEXT' });
   });
   it.each(['durum nedir', 'teşekkürler', null])('ignores %j', (text) => {
@@ -105,6 +105,34 @@ describe('applyOptOut', () => {
     expect(JSON.stringify(spy.mock.calls)).not.toContain('5321234567');
     expect((await prisma.optOut.findFirstOrThrow()).syncedToIkas).toBe(true);
     spy.mockRestore();
+  });
+
+  it('resets syncedToIkas on a repeat opt-out with a new customer whose ikas call fails', async () => {
+    await seedCart('k1');
+    await applyOptOut({ merchantId: 'm1', phone: PHONE, source: 'BUTTON', gw: gw().gw, meta: null });
+    const key = { merchantId_phone: { merchantId: 'm1', phone: PHONE } };
+    expect((await prisma.optOut.findUniqueOrThrow({ where: key })).syncedToIkas).toBe(true);
+
+    await seedCart('k2', { customerId: 'c2' });
+    const failing = vi.fn(async (id: string) => {
+      if (id === 'c2') throw new Error('ikas down');
+    });
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await applyOptOut({ merchantId: 'm1', phone: PHONE, source: 'TEXT', gw: { setSmsUnsubscribed: failing } as unknown as IkasGateway, meta: null });
+    spy.mockRestore();
+    expect((await prisma.optOut.findUniqueOrThrow({ where: key })).syncedToIkas).toBe(false);
+
+    const ok = gw();
+    expect(await retryUnsyncedOptOuts('m1', ok.gw)).toBe(1);
+    expect(ok.setSmsUnsubscribed).toHaveBeenCalledWith('c2');
+  });
+
+  it('sends the confirmation only when the opt-out is new', async () => {
+    await seedCart('k1');
+    const m = meta();
+    await applyOptOut({ merchantId: 'm1', phone: PHONE, source: 'BUTTON', gw: gw().gw, meta: m.meta });
+    await applyOptOut({ merchantId: 'm1', phone: PHONE, source: 'BUTTON', gw: gw().gw, meta: m.meta });
+    expect(m.sendText).toHaveBeenCalledTimes(1);
   });
 
   it('ignores numbers that cannot be normalized', async () => {

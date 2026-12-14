@@ -12,7 +12,7 @@ export function isOptOutMessage(ev: { text: string | null; buttonPayload: string
   source: 'BUTTON' | 'TEXT' | null;
 } {
   if (ev.buttonPayload === OPT_OUT_PAYLOAD) return { optOut: true, source: 'BUTTON' };
-  if (ev.text !== null && STOP_WORDS.has(ev.text.trim().toLocaleLowerCase('tr-TR'))) {
+  if (ev.text !== null && STOP_WORDS.has(ev.text.trim().toLocaleLowerCase('tr-TR').replace(/ı/g, 'i'))) {
     return { optOut: true, source: 'TEXT' };
   }
   return { optOut: false, source: null };
@@ -56,10 +56,13 @@ export async function applyOptOut(args: {
   }
 
   const customerIds = await customerIdsForPhone(merchantId, phone);
+  const key = { merchantId_phone: { merchantId, phone } };
+  const isNew = (await prisma.optOut.findUnique({ where: key })) === null;
   await prisma.optOut.upsert({
-    where: { merchantId_phone: { merchantId, phone } },
+    where: key,
     create: { merchantId, phone, source, customerId: customerIds[0] ?? null },
-    update: customerIds[0] ? { customerId: customerIds[0] } : {},
+    // A repeat opt-out may involve new customers: re-sync them all and only mark synced once every update succeeds.
+    update: customerIds[0] ? { customerId: customerIds[0], syncedToIkas: false } : {},
   });
 
   // SENDING messages are guarded by the sender, which re-reads OptOut right before sending.
@@ -75,10 +78,11 @@ export async function applyOptOut(args: {
   ]);
 
   if (gw && (await syncToIkas(gw, customerIds))) {
-    await prisma.optOut.update({ where: { merchantId_phone: { merchantId, phone } }, data: { syncedToIkas: true } });
+    await prisma.optOut.update({ where: key, data: { syncedToIkas: true } });
   }
 
-  if (meta) {
+  // Confirm only the first time, so Meta redeliveries and repeated stop words do not re-message the customer.
+  if (meta && isNew) {
     try {
       await meta.sendText({ to: phone.replace('+', ''), body: CONFIRMATION_TEXT });
     } catch (error) {

@@ -60,7 +60,15 @@ export async function POST(request: NextRequest, { params }: Ctx) {
   let failed = false;
   let clients: { gw: IkasGateway | null; meta: Awaited<ReturnType<typeof getMetaClientForMerchant>> } | null = null;
 
-  for (const ev of parseMetaWebhook(body)) {
+  let events: ReturnType<typeof parseMetaWebhook> = [];
+  try {
+    events = parseMetaWebhook(body);
+  } catch {
+    // Correctly signed but malformed: acknowledge so Meta does not retry it forever.
+    console.error('[whatsapp-webhook] payload could not be parsed; ignored');
+  }
+
+  for (const ev of events) {
     try {
       if (ev.kind === 'status') {
         await applyStatusUpdate(merchantId, ev);
@@ -78,7 +86,13 @@ export async function POST(request: NextRequest, { params }: Ctx) {
             console.error('[whatsapp-webhook] ikas gateway unavailable; consent sync deferred');
           }
         }
-        clients = { gw, meta: await getMetaClientForMerchant(merchantId) };
+        let meta: Awaited<ReturnType<typeof getMetaClientForMerchant>> = null;
+        try {
+          meta = await getMetaClientForMerchant(merchantId);
+        } catch {
+          console.error('[whatsapp-webhook] meta client unavailable; confirmation skipped');
+        }
+        clients = { gw, meta };
       }
       await applyOptOut({ merchantId, phone: ev.from, source, gw: clients.gw, meta: clients.meta });
     } catch (error) {

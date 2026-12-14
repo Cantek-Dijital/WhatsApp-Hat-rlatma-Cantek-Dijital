@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { getConnectionView, saveConnection } from '@/server/whatsapp/connection';
+import { getConnectionView, getMetaClientForMerchant, saveConnection } from '@/server/whatsapp/connection';
 import { resetDb } from '../../../../../../test/reset-db';
 import { GET, POST } from './route';
 
@@ -10,6 +10,11 @@ const setSmsUnsubscribed = vi.fn(async () => undefined);
 vi.mock('@/server/ikas/gateway', () => ({
   createIkasGateway: vi.fn(async () => ({ setSmsUnsubscribed })),
 }));
+
+vi.mock('@/server/whatsapp/connection', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/server/whatsapp/connection')>();
+  return { ...actual, getMetaClientForMerchant: vi.fn(actual.getMetaClientForMerchant) };
+});
 
 const APP_SECRET = 'app-secret-value-xyz';
 let key = '';
@@ -111,5 +116,21 @@ describe('POST /api/webhooks/whatsapp/[connectionKey]', () => {
     const body = payload({ messages: [{ from: '905321234567', type: 'text', text: { body: 'durum nedir' } }] });
     expect((await POST(post(body, sign(body)), ctx(key))).status).toBe(200);
     expect(await prisma.optOut.count()).toBe(0);
+  });
+
+  it('still records the opt-out when the meta client lookup throws', async () => {
+    vi.mocked(getMetaClientForMerchant).mockRejectedValueOnce(new Error('db down'));
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const body = payload({ messages: [{ from: '905321234567', type: 'text', text: { body: 'IPTAL' } }] });
+    expect((await POST(post(body, sign(body)), ctx(key))).status).toBe(200);
+    spy.mockRestore();
+    expect(await prisma.optOut.count({ where: { merchantId: 'm1', phone: '+905321234567' } })).toBe(1);
+  });
+
+  it('returns 200 for a malformed but correctly signed payload', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const body = JSON.stringify({ entry: [{ changes: [{ value: { messages: 'x', statuses: 5 } }] }, null] });
+    expect((await POST(post(body, sign(body)), ctx(key))).status).toBe(200);
+    spy.mockRestore();
   });
 });
