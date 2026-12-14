@@ -1,5 +1,6 @@
 import { JwtPayload, sign, verify } from 'jsonwebtoken';
 import { v4 as uuidv4 } from 'uuid';
+import { describeSecret } from './secret-diagnostics';
 
 /**
  * JWT helper methods
@@ -14,7 +15,12 @@ export class JwtHelpers {
     try {
       return verify(token, process.env.CLIENT_SECRET || '', {}) as JwtPayload;
     } catch (e) {
-      console.error('Error verifying token:', e);
+      console.error(
+        'Error verifying token:',
+        e instanceof Error ? e.message : 'unknown error',
+        'CLIENT_SECRET shape:',
+        JSON.stringify(describeSecret(process.env.CLIENT_SECRET)),
+      );
       return;
     }
   }

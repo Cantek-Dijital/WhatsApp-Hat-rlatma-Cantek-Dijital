@@ -5,6 +5,7 @@ import { OAuthAPI } from '@ikas/admin-api-client';
 import { getIkas, getRedirectUri } from '@/helpers/api-helpers';
 import { JwtHelpers } from '@/helpers/jwt-helpers';
 import { validateCodeSignature } from '@/helpers/signature-helpers';
+import { describeSecret } from '@/helpers/secret-diagnostics';
 import { AuthToken } from '@/models/auth-token';
 import { AuthTokenManager } from '@/models/auth-token/manager';
 import { createIkasGateway } from '@/server/ikas/gateway';
@@ -68,7 +69,14 @@ export async function GET(request: NextRequest) {
     );
 
     if (!tokenResponse.data) {
-      // Failed to get token
+      // Failed to get token. Log only non-secret facts: ikas's status and the shape of our credentials.
+      console.error('[OAuth] Token exchange failed:', {
+        status: tokenResponse.status,
+        storeName: session.storeName ?? null,
+        redirectUri: getRedirectUri(request.headers.get('host')!),
+        clientIdLength: (config.oauth.clientId ?? '').length,
+        clientSecret: describeSecret(config.oauth.clientSecret),
+      });
       return NextResponse.json({ error: { statusCode: 500, message: 'Failed to retrieve token' } }, { status: 500 });
     }
 
