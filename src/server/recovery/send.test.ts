@@ -230,8 +230,12 @@ describe('sendDueMessages', () => {
     const sentToCart1 = f.sent.find((s) => s.bodyParams[3] === code);
     expect(sentToCart1?.bodyParams[2]).toBe('%10');
     expect(sentToCart1?.bodyParams[4]).toBe('16.12.2026 15:00');
+    expect(await prisma.discountGrant.findUniqueOrThrow({ where: { scheduledMessageId: m1.id } })).toMatchObject({
+      couponCode: code,
+      discountLabel: '%10',
+    });
     expect((await prisma.recoveryCart.findUniqueOrThrow({ where: { id: cart1.id } })).couponCode).toBe(code);
-    expect(await prisma.discountGrant.count()).toBe(2);
+    expect(await prisma.discountGrant.count({ where: { couponAddedAt: { not: null } } })).toBe(2);
     const fs = await prisma.flowSettings.findUniqueOrThrow({ where: { merchantId: MERCHANT } });
     expect(fs.campaignId).toBe('camp1');
     expect(fs.campaignConfigHash).toBe('RATIO|10||48');
@@ -262,7 +266,14 @@ describe('sendDueMessages', () => {
     const cart = await seedCart();
     const m = await seedMessage(cart.id, { stepIndex: 2 });
     await prisma.discountGrant.create({
-      data: { merchantId: MERCHANT, customerId: 'c1', couponCode: 'WA-OLD222', createdAt: new Date('2026-12-01T00:00:00Z') },
+      data: {
+        merchantId: MERCHANT,
+        customerId: 'c1',
+        couponCode: 'WA-OLD222',
+        discountLabel: '%10',
+        validUntil: new Date('2026-12-03T00:00:00Z'),
+        createdAt: new Date('2026-12-01T00:00:00Z'),
+      },
     });
     await sendDueMessages(f.deps, NOW);
     expect(f.sent[0].name).toBe('sepet_hatirlatma_2');
@@ -362,5 +373,96 @@ describe('sendDueMessages', () => {
     expect(f.sent[0].name).toBe('sepet_indirim');
     expect(f.sent[0].bodyParams[3]).toBe(afterFirst.couponCode);
     expect((await msg(m.id)).status).toBe('SENT');
+  });
+
+  it('cancels a claimed message whose cart was recovered while it was being processed', async () => {
+    const f = fakes();
+    const cart = await seedCart();
+    const m = await seedMessage(cart.id);
+    f.gw.getCustomer.mockImplementation(async () => {
+      await prisma.recoveryCart.update({ where: { id: cart.id }, data: { status: 'RECOVERED' } });
+      return goodCustomer();
+    });
+    const res = await sendDueMessages(f.deps, NOW);
+    expect(res.cancelled).toBe(1);
+    expect((await msg(m.id)).status).toBe('CANCELLED');
+    expect(f.meta.sendTemplate).not.toHaveBeenCalled();
+  });
+
+  it('retries addCustomerCoupon after a failure: one grant, same code, sent only once registered', async () => {
+    const f = fakes();
+    f.gw.addCustomerCoupon.mockRejectedValueOnce(new Error('ikas down'));
+    const cart = await seedCart();
+    const m = await seedMessage(cart.id, { stepIndex: 2 });
+    await sendDueMessages(f.deps, NOW);
+    const first = await msg(m.id);
+    expect(first).toMatchObject({ status: 'PENDING', attempts: 1, error: 'discount_failed' });
+    expect(f.meta.sendTemplate).not.toHaveBeenCalled();
+    const grants = await prisma.discountGrant.findMany();
+    expect(grants).toHaveLength(1);
+    expect(grants[0].couponAddedAt).toBeNull();
+    await sendDueMessages(f.deps, first.sendAt);
+    expect(f.gw.addCustomerCoupon).toHaveBeenCalledTimes(2);
+    expect(await prisma.discountGrant.count()).toBe(1);
+    expect(f.sent).toHaveLength(1);
+    expect(f.sent[0].name).toBe('sepet_indirim');
+    expect(f.sent[0].bodyParams[3]).toBe(grants[0].couponCode);
+    expect((await prisma.discountGrant.findFirstOrThrow()).couponAddedAt).not.toBeNull();
+  });
+
+  it('fails with discount_failed after the last attempt and never falls back to the no-discount template', async () => {
+    const f = fakes();
+    f.gw.addCustomerCoupon.mockRejectedValue(new Error('ikas down'));
+    const cart = await seedCart();
+    const m = await seedMessage(cart.id, { stepIndex: 2, attempts: 3 });
+    const res = await sendDueMessages(f.deps, NOW);
+    expect(res.failed).toBe(1);
+    expect(await msg(m.id)).toMatchObject({ status: 'FAILED', error: 'discount_failed' });
+    expect(f.meta.sendTemplate).not.toHaveBeenCalled();
+  });
+
+  it('issues no second grant for the same customer within 30 days (fallback template)', async () => {
+    const f = fakes();
+    const cart1 = await seedCart();
+    const cart2 = await seedCart({ cartId: 'chk2' });
+    await seedMessage(cart1.id, { stepIndex: 2 });
+    await seedMessage(cart2.id, { stepIndex: 2 });
+    await sendDueMessages(f.deps, NOW);
+    expect(await prisma.discountGrant.count()).toBe(1);
+    expect(f.gw.addCustomerCoupon).toHaveBeenCalledTimes(1);
+    expect(f.sent.map((s) => s.name).sort()).toEqual(['sepet_hatirlatma_2', 'sepet_indirim']);
+  });
+
+  it('issues one grant when two concurrent runs process two messages of the same customer', async () => {
+    const f = fakes();
+    const cart1 = await seedCart();
+    const cart2 = await seedCart({ cartId: 'chk2' });
+    await seedMessage(cart1.id, { stepIndex: 2 });
+    await seedMessage(cart2.id, { stepIndex: 2 });
+    await Promise.all([sendDueMessages(f.deps, NOW, 1), sendDueMessages(f.deps, NOW, 1)]);
+    expect(await prisma.discountGrant.count()).toBe(1);
+    expect(f.gw.addCustomerCoupon).toHaveBeenCalledTimes(1);
+    expect(f.sent.filter((s) => s.name === 'sepet_indirim')).toHaveLength(1);
+    expect(f.sent).toHaveLength(2);
+  });
+
+  it('moves a retry out of quiet hours', async () => {
+    const f = fakes({ sendError: () => new MetaApiError('boom', { code: null, httpStatus: 503 }) });
+    const cart = await seedCart();
+    // 20:58 Istanbul; attempts 1 => 5 minute delay => 21:03, inside 21:00-09:00.
+    const now = new Date('2026-12-14T17:58:00Z');
+    const m = await seedMessage(cart.id, { attempts: 1, sendAt: new Date('2026-12-14T17:55:00Z') });
+    await sendDueMessages(f.deps, now);
+    const row = await msg(m.id);
+    expect(row).toMatchObject({ status: 'PENDING', attempts: 2, error: 'meta:503' });
+    expect(row.sendAt.toISOString()).toBe('2026-12-15T06:00:00.000Z');
+  });
+
+  it('retries when metaFor throws', async () => {
+    const f = fakes();
+    const cart = await seedCart();
+    const m = await seedMessage(cart.id);
+    await sendDueMessages({ ...f.deps, metaFor: async () => { throw new Error('db'); } }, NOW);
+    expect(await msg(m.id)).toMatchObject({ status: 'PENDING', attempts: 1, error: 'whatsapp_unavailable' });
   });
 });

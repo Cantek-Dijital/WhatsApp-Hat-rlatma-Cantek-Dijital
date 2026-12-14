@@ -210,6 +210,11 @@ model DiscountGrant {
   merchantId String
   customerId String
   couponCode String
+  // Set once the code exists in ikas (addCustomerCoupon succeeded); the message may only go out after that.
+  couponAddedAt     DateTime?
+  discountLabel     String
+  validUntil        DateTime
+  scheduledMessageId String? @unique
   createdAt  DateTime @default(now())
 
   @@index([merchantId, customerId, createdAt])
