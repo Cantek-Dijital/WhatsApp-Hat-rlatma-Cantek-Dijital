@@ -7,6 +7,8 @@ import { JwtHelpers } from '@/helpers/jwt-helpers';
 import { validateCodeSignature } from '@/helpers/signature-helpers';
 import { AuthToken } from '@/models/auth-token';
 import { AuthTokenManager } from '@/models/auth-token/manager';
+import { createIkasGateway } from '@/server/ikas/gateway';
+import { onMerchantAuthorized } from '@/server/merchant/onboarding';
 import { NextRequest, NextResponse } from 'next/server';
 import z from 'zod';
 
@@ -121,6 +123,23 @@ export async function GET(request: NextRequest) {
 
     // Store the token for future use
     await AuthTokenManager.put(token);
+
+    // Register the merchant, webhooks and licence; a failure must not break the login redirect.
+    try {
+      await onMerchantAuthorized(
+        {
+          merchantId,
+          authorizedAppId,
+          storeName: (merchantResponse.data.getMerchant.storeName as string) || '',
+        },
+        await createIkasGateway(authorizedAppId),
+      );
+    } catch (onboardingError) {
+      console.error(
+        'Merchant onboarding failed:',
+        onboardingError instanceof Error ? onboardingError.message : 'unknown error',
+      );
+    }
 
     // Update session with new merchant and app IDs, clear state, and set expiration
     session.expiresAt = Date.now() + 3600 * 1000;

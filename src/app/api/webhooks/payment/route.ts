@@ -1,4 +1,5 @@
 import { IkasWebhook, WebhookPaymentData } from '@/types/subscription';
+import { setLicenceFromPayment } from '@/server/merchant/onboarding';
 import { NextRequest, NextResponse } from 'next/server';
 
 /**
@@ -34,6 +35,8 @@ export async function POST(request: NextRequest) {
       merchantId: paymentData.merchantId,
       paymentId: paymentData.paymentId,
     });
+
+    await setLicenceFromPayment(paymentData.merchantId, paymentData.paymentStatus);
 
     // Handle different payment statuses
     switch (paymentData.paymentStatus) {
