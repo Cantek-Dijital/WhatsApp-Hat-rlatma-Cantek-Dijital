@@ -55,6 +55,13 @@ describe('formatDiscountLabel', () => {
 });
 
 describe('param sanitising', () => {
+  it('throws when a required param is empty after sanitising', () => {
+    expect(() => buildTemplateParams('sepet_hatirlatma_1', { ...ctx, cartUrl: '  ' }, 'Europe/Istanbul')).toThrow();
+    expect(() => buildTemplateParams('sepet_indirim', { ...ctx, couponCode: ' \n ' }, 'Europe/Istanbul')).toThrow();
+    expect(() => buildTemplateParams('sepet_indirim', { ...ctx, discountLabel: '' }, 'Europe/Istanbul')).toThrow();
+  });
+
+
   it('cleans whitespace and applies fallbacks', () => {
     const p = buildTemplateParams(
       'sepet_hatirlatma_1',

@@ -71,13 +71,15 @@ function formatDateTime(date: Date, timeZone: string): string {
 }
 
 /** Meta rules: no newlines/tabs, no runs of spaces, no leading/trailing whitespace; value must be non-empty. */
-function sanitizeParam(value: string | null | undefined, fallback: string): string {
+function sanitizeParam(value: string | null | undefined, fallback: string | null): string {
   const cleaned = (value ?? '').replace(/[\r\n\t]+/g, ' ').replace(/ {2,}/g, ' ').trim();
-  return cleaned || fallback;
+  if (cleaned) return cleaned;
+  if (fallback === null) throw new Error('Template parameter must not be empty');
+  return fallback;
 }
 
 export function buildTemplateParams(name: AppTemplateName, ctx: TemplateContext, timeZone: string): string[] {
-  return rawTemplateParams(name, ctx, timeZone).map((p, i) => sanitizeParam(p, i === 0 ? FALLBACK_NAME : '-'));
+  return rawTemplateParams(name, ctx, timeZone).map((p) => sanitizeParam(p, null));
 }
 
 function rawTemplateParams(name: AppTemplateName, ctx: TemplateContext, timeZone: string): string[] {
