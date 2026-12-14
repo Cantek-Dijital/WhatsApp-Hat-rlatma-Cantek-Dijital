@@ -5,8 +5,9 @@ import { authenticate, fail, ok, serverError } from '../route-helpers';
 
 /** GET refreshes statuses from Meta (without submitting); POST also submits missing templates. */
 async function run(request: NextRequest, submitMissing: boolean) {
-  const user = authenticate(request);
-  if (!user) return fail(401, 'Unauthorized');
+  const auth = await authenticate(request);
+  if (auth.response) return auth.response;
+  const { user } = auth;
   try {
     const client = await getMetaClientForMerchant(user.merchantId);
     if (!client) {

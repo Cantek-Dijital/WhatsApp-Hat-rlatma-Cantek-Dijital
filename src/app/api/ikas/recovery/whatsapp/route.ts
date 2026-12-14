@@ -11,8 +11,9 @@ const bodySchema = z.object({
 });
 
 export async function GET(request: NextRequest) {
-  const user = authenticate(request);
-  if (!user) return fail(401, 'Unauthorized');
+  const auth = await authenticate(request);
+  if (auth.response) return auth.response;
+  const { user } = auth;
   try {
     return ok(await getConnectionView(user.merchantId));
   } catch (error) {
@@ -21,8 +22,9 @@ export async function GET(request: NextRequest) {
 }
 
 export async function PUT(request: NextRequest) {
-  const user = authenticate(request);
-  if (!user) return fail(401, 'Unauthorized');
+  const auth = await authenticate(request);
+  if (auth.response) return auth.response;
+  const { user } = auth;
   try {
     const parsed = bodySchema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) return fail(400, 'Geçersiz istek');

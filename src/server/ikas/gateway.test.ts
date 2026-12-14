@@ -71,6 +71,17 @@ describe('getStorefrontUrl', () => {
   });
 });
 
+describe('getStoreName', () => {
+  it('returns the merchant store name', async () => {
+    const getMerchant = vi.fn().mockResolvedValue(ok({ getMerchant: { id: 'm1', storeName: 'magaza' } }));
+    expect(await createIkasGatewayFromClient(fakeClient({ queries: { getMerchant } })).getStoreName()).toBe('magaza');
+  });
+  it('returns an empty string when ikas has no store name', async () => {
+    const getMerchant = vi.fn().mockResolvedValue(ok({ getMerchant: { id: 'm1', storeName: null } }));
+    expect(await createIkasGatewayFromClient(fakeClient({ queries: { getMerchant } })).getStoreName()).toBe('');
+  });
+});
+
 describe('getLicenceActive', () => {
   const gatewayFor = (appSubscriptions: unknown) =>
     createIkasGatewayFromClient(fakeClient({ queries: { getMerchantLicence: vi.fn().mockResolvedValue(ok({ getMerchantLicence: { appSubscriptions } })) } }));

@@ -11,8 +11,9 @@ import { authenticate, fail, ok, serverError } from '../../route-helpers';
 const bodySchema = z.object({ phone: z.string().min(1).max(40) });
 
 export async function POST(request: NextRequest) {
-  const user = authenticate(request);
-  if (!user) return fail(401, 'Unauthorized');
+  const auth = await authenticate(request);
+  if (auth.response) return auth.response;
+  const { user } = auth;
   try {
     const parsed = bodySchema.safeParse(await request.json().catch(() => null));
     const to = parsed.success ? normalizePhone(parsed.data.phone) : null;

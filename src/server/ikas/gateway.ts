@@ -33,6 +33,8 @@ export interface IkasGateway {
   }): Promise<string>;
   /** ikas has no per-coupon expiry; validity is set on the campaign (see couponValidityPeriodFromHours). */
   addCustomerCoupon(args: { campaignId: string; code: string; customerId: string }): Promise<void>;
+  /** ikas store name (subdomain), or '' when ikas has none. */
+  getStoreName(): Promise<string>;
   /** Default storefront domain as "https://domain", or null. */
   getStorefrontUrl(): Promise<string | null>;
   saveWebhooks(endpoint: string, scopes: string[]): Promise<void>;
@@ -46,7 +48,7 @@ const ID_FILTER_CHUNK = 50;
 export type IkasClientLike = {
   queries: Pick<
     ikasAdminGraphQLAPIClient<unknown>['queries'],
-    'listAbandonedCheckouts' | 'listCustomer' | 'listStorefront' | 'getMerchantLicence'
+    'listAbandonedCheckouts' | 'listCustomer' | 'listStorefront' | 'getMerchantLicence' | 'getMerchant'
   >;
   mutations: Pick<ikasAdminGraphQLAPIClient<unknown>['mutations'], 'updateCustomer' | 'createCampaign' | 'addCouponsToCampaign' | 'saveWebhooks'>;
 };
@@ -154,6 +156,10 @@ export function createIkasGatewayFromClient(ikas: IkasClientLike): IkasGateway {
         }),
         'addCouponsToCampaign',
       );
+    },
+
+    async getStoreName() {
+      return unwrap(await ikas.queries.getMerchant(), 'getMerchant').getMerchant?.storeName ?? '';
     },
 
     async getStorefrontUrl() {
