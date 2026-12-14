@@ -60,7 +60,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(authorizeUrl);
   } catch (error) {
     // Log and return a 500 error if something goes wrong
-    console.error('Authorize error:', error);
+    console.error('Authorize error:', error instanceof Error ? error.message : 'unknown error');
     return NextResponse.json({ error: 'Authorization failed' }, { status: 500 });
   }
 }

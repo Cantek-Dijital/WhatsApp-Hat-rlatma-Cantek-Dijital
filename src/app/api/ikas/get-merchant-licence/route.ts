@@ -44,7 +44,7 @@ export async function GET(request: NextRequest) {
       { status: 500 }
     );
   } catch (error) {
-    console.error('Error fetching merchant licence:', error);
+    console.error('Error fetching merchant licence:', error instanceof Error ? error.message : 'unknown error');
     return NextResponse.json(
       { error: { statusCode: 500, message: 'Failed to fetch merchant licence' } },
       { status: 500 }

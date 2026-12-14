@@ -27,7 +27,7 @@ export async function POST(request: NextRequest) {
     try {
       paymentData = JSON.parse(webhook.data) as WebhookPaymentData;
     } catch (parseError) {
-      console.error('[Webhook] Failed to parse payment data:', parseError);
+      console.error('[Webhook] Failed to parse payment data:', parseError instanceof Error ? parseError.message : 'unknown error');
       return NextResponse.json({ error: 'Invalid payment data' }, { status: 400 });
     }
 
@@ -68,7 +68,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ success: true });
   } catch (error) {
-    console.error('[Webhook] Error processing payment webhook:', error);
+    console.error('[Webhook] Error processing payment webhook:', error instanceof Error ? error.message : 'unknown error');
     return NextResponse.json({ error: 'Webhook processing failed' }, { status: 500 });
   }
 }

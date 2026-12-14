@@ -39,7 +39,8 @@ services:
     runtime: node
     plan: starter
     schedule: '* * * * *'
-    buildCommand: pnpm install --frozen-lockfile --prod=false && pnpm prisma:generate && pnpm build
+    # The tick runs with tsx from source: no Next.js build needed, only dependencies and the Prisma client.
+    buildCommand: pnpm install --frozen-lockfile --prod=false && pnpm prisma:generate
     startCommand: pnpm job:tick
     envVars:
       - key: NODE_ENV

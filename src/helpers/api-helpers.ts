@@ -67,7 +67,7 @@ export async function onCheckToken(token?: AuthToken): Promise<{ accessToken: st
     return { accessToken: undefined };
   } catch (error) {
     // Log the error for debugging purposes (in English).
-    console.error('Failed to check or refresh token:', error);
+    console.error('Failed to check or refresh token:', error instanceof Error ? error.message : 'unknown error');
     return { accessToken: undefined };
   }
 }

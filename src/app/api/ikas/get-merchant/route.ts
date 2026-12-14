@@ -47,7 +47,7 @@ export async function GET(request: NextRequest,) {
     }
   } catch (error) {
     // Log the error for debugging
-    console.error('Error fetching merchant:', error);
+    console.error('Error fetching merchant:', error instanceof Error ? error.message : 'unknown error');
     // Return a generic server error response
     return NextResponse.json({ error: { statusCode: 500, message: 'Failed to fetch merchant' } }, { status: 500 });
   }

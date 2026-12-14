@@ -169,7 +169,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(new URL(`/callback?${callbackUrl.toString()}`, getRedirectUri(request.headers.get('host')!)));
   } catch (error) {
     // Log and return error response
-    console.error('Callback error:', error);
+    console.error('Callback error:', error instanceof Error ? error.message : 'unknown error');
     return NextResponse.json({ error: { statusCode: 500, message: 'Callback failed' } }, { status: 500 });
   }
 }

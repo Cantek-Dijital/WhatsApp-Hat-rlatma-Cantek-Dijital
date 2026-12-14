@@ -7,8 +7,9 @@ ve her dakika çalışan bir cron görevinden (`src/jobs/tick.ts`) oluşur.
 ## Mimari özeti
 
 - `src/app` panel (iframe) ve API rotaları; `src/server/**` alan mantığı; `src/jobs/**` cron girişi.
-- Cron (`pnpm job:tick`) her dakika: lisansı yeniler, sepetleri yakalar (mağaza başına 5 dk), zamanı gelen mesajları
-  gönderir, günde bir kez 90 günden eski sepetlerin kişisel verilerini siler. Üst üste binmeyi Postgres advisory kilidi
+- Cron (`pnpm job:tick`) her dakika: lisansı yeniler, kaydı eksik ikas webhook'larını yeniden kaydeder (15 dk'da bir),
+  sepetleri yakalar (mağaza başına 5 dk), zamanı gelen mesajları gönderir (sessiz saatlere denk gelen geç mesajları
+  sessiz saat bitimine erteler), günde bir kez 90 günden eski sepetlerin kişisel verilerini siler. Üst üste binmeyi Postgres advisory kilidi
   (`727001`) engeller.
 - ikas ve Meta çağrıları yalnızca sunucudan yapılır; sırlar loglanmaz.
 
