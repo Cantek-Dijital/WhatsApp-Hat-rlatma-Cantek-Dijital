@@ -1,0 +1,71 @@
+# Render Blueprint. Sır değerleri burada yok: `sync: false` alanlarını Render panelinde elle girin.
+services:
+  - type: web
+    name: whatsapp-sepet-hatirlatma
+    runtime: node
+    plan: starter
+    buildCommand: pnpm install --frozen-lockfile && pnpm prisma:generate && pnpm build
+    preDeployCommand: pnpm prisma migrate deploy
+    startCommand: pnpm start
+    healthCheckPath: /
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: recovery-db
+          property: connectionString
+      - key: ENCRYPTION_KEY
+        sync: false
+      - key: CLIENT_SECRET
+        sync: false
+      - key: SECRET_COOKIE_PASSWORD
+        sync: false
+      - key: NEXT_PUBLIC_CLIENT_ID
+        sync: false
+      - key: NEXT_PUBLIC_DEPLOY_URL
+        sync: false
+      - key: NEXT_PUBLIC_GRAPH_API_URL
+        value: https://api.myikas.com/api/v2/admin/graphql
+      - key: NEXT_PUBLIC_ADMIN_URL
+        value: https://{storeName}.myikas.com/admin
+      - key: META_GRAPH_API_VERSION
+        value: v23.0
+
+  - type: cron
+    name: whatsapp-sepet-hatirlatma-tick
+    runtime: node
+    plan: starter
+    schedule: '* * * * *'
+    buildCommand: pnpm install --frozen-lockfile && pnpm prisma:generate && pnpm build
+    startCommand: pnpm job:tick
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: recovery-db
+          property: connectionString
+      - key: ENCRYPTION_KEY
+        sync: false
+      - key: CLIENT_SECRET
+        sync: false
+      - key: SECRET_COOKIE_PASSWORD
+        sync: false
+      - key: NEXT_PUBLIC_CLIENT_ID
+        sync: false
+      - key: NEXT_PUBLIC_DEPLOY_URL
+        sync: false
+      - key: NEXT_PUBLIC_GRAPH_API_URL
+        value: https://api.myikas.com/api/v2/admin/graphql
+      - key: NEXT_PUBLIC_ADMIN_URL
+        value: https://{storeName}.myikas.com/admin
+      - key: META_GRAPH_API_VERSION
+        value: v23.0
+
+databases:
+  - name: recovery-db
+    databaseName: recovery
+    user: app
+    plan: basic-256mb
+    postgresMajorVersion: '17'
