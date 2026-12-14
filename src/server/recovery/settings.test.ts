@@ -9,7 +9,8 @@ describe('flowSettingsSchema', () => {
   it('accepts the defaults', () => expect(flowSettingsSchema.safeParse(DEFAULT_FLOW_SETTINGS).success).toBe(true));
   it('rejects 4 steps', () => {
     const s = clone();
-    s.steps.push({ delayMinutes: 5000, templateName: 'sepet_indirim', withDiscount: false });
+    s.steps[2].withDiscount = false;
+    s.steps.push({ delayMinutes: 5000, templateName: 'sepet_indirim', withDiscount: true });
     expect(flowSettingsSchema.safeParse(s).success).toBe(false);
   });
   it('rejects equal or decreasing delays', () => {
