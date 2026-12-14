@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
 export function verifyMetaSignature(rawBody: string, signatureHeader: string | null, appSecret: string): boolean {
-  if (!signatureHeader || !signatureHeader.startsWith('sha256=')) return false;
+  if (!appSecret || !signatureHeader || !signatureHeader.startsWith('sha256=')) return false;
   const provided = signatureHeader.slice('sha256='.length);
   if (!/^[0-9a-f]{64}$/i.test(provided)) return false;
   const expected = createHmac('sha256', appSecret).update(rawBody, 'utf8').digest();

@@ -2,6 +2,7 @@ import { serverConfig } from '../config';
 import type { AppTemplateDefinition } from './templates';
 
 const AUTH_CODES = new Set([190]);
+const REQUEST_TIMEOUT_MS = 15000;
 const TRANSIENT_CODES = new Set([4, 80007, 130429]);
 
 export class MetaApiError extends Error {
@@ -63,8 +64,9 @@ export function createMetaClient(args: {
   async function request(method: 'GET' | 'POST', path: string, body?: unknown): Promise<Json> {
     let res: Response;
     try {
-      res = await doFetch(`${base}${path}`, {
+      res = await doFetch(path.startsWith('https://') ? path : `${base}${path}`, {
         method,
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         headers: {
           Authorization: `Bearer ${accessToken}`,
           ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
@@ -156,23 +158,25 @@ export function createMetaClient(args: {
     },
 
     async listTemplates(names) {
-      const p = await request(
-        'GET',
-        `/${wabaId}/message_templates?fields=id,name,language,status,rejected_reason&limit=200`,
-      );
       const wanted = new Set(names);
-      const data = Array.isArray(p.data) ? p.data : [];
       const out: Array<{ id: string; name: string; language: string; status: string; rejectedReason: string | null }> = [];
-      for (const item of data) {
-        const t = asRecord(item);
-        if (!t || typeof t.name !== 'string' || !wanted.has(t.name)) continue;
-        out.push({
-          id: String(t.id ?? ''),
-          name: t.name,
-          language: String(t.language ?? ''),
-          status: String(t.status ?? ''),
-          rejectedReason: typeof t.rejected_reason === 'string' && t.rejected_reason !== 'NONE' ? t.rejected_reason : null,
-        });
+      let next: string | null = `/${wabaId}/message_templates?fields=id,name,language,status,rejected_reason&limit=200`;
+      for (let page = 0; next && page < 20; page++) {
+        const p: Json = await request('GET', next);
+        for (const item of Array.isArray(p.data) ? p.data : []) {
+          const t = asRecord(item);
+          if (!t || typeof t.name !== 'string' || !wanted.has(t.name)) continue;
+          out.push({
+            id: String(t.id ?? ''),
+            name: t.name,
+            language: String(t.language ?? ''),
+            status: String(t.status ?? ''),
+            rejectedReason:
+              typeof t.rejected_reason === 'string' && t.rejected_reason !== 'NONE' ? t.rejected_reason : null,
+          });
+        }
+        const nextUrl = asRecord(p.paging)?.next;
+        next = typeof nextUrl === 'string' && nextUrl.startsWith('https://graph.facebook.com/') ? nextUrl : null;
       }
       return out;
     },

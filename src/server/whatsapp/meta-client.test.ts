@@ -106,6 +106,31 @@ describe('error classification', () => {
     expect(err.code).toBe(131026);
   });
 
+  it('403 is an auth error', async () => {
+    const err = await failure((async () => jsonResponse(403, { error: { message: 'forbidden' } })) as unknown as typeof fetch);
+    expect(err.isAuthError).toBe(true);
+    expect(err.isTransient).toBe(false);
+  });
+
+  it('429 is transient', async () => {
+    const err = await failure((async () => jsonResponse(429, { error: { message: 'slow' } })) as unknown as typeof fetch);
+    expect(err.isTransient).toBe(true);
+  });
+
+  it('a 200 without message id is a typed error', async () => {
+    const err = await failure((async () => jsonResponse(200, {})) as unknown as typeof fetch);
+    expect(err).toBeInstanceOf(MetaApiError);
+  });
+
+  it('timeouts are transient and requests carry an abort signal', async () => {
+    const fetchImpl = vi.fn(async () => {
+      throw new DOMException('timed out', 'TimeoutError');
+    });
+    const err = await failure(fetchImpl as unknown as typeof fetch);
+    expect(err.isTransient).toBe(true);
+    expect((fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1].signal).toBeInstanceOf(AbortSignal);
+  });
+
   it('a rejected fetch is transient', async () => {
     const err = await failure((async () => {
       throw new TypeError('fetch failed');
@@ -164,6 +189,25 @@ describe('createTemplate / listTemplates / getPhoneNumber', () => {
     const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toContain('https://graph.facebook.com/v23.0/WABA1/message_templates?');
     expect(init.method).toBe('GET');
+  });
+
+  it('listTemplates follows paging.next and maps NONE to null', async () => {
+    const next = 'https://graph.facebook.com/v23.0/WABA1/message_templates?after=abc';
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse(200, { data: [{ id: '1', name: 'x', language: 'tr', status: 'APPROVED' }], paging: { next } }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse(200, {
+          data: [{ id: '2', name: 'sepet_indirim', language: 'tr', status: 'APPROVED', rejected_reason: 'NONE' }],
+        }),
+      );
+    const client = makeClient(fetchImpl as unknown as typeof fetch);
+    const res = await client.listTemplates(['sepet_indirim']);
+    expect(res).toEqual([{ id: '2', name: 'sepet_indirim', language: 'tr', status: 'APPROVED', rejectedReason: null }]);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect((fetchImpl.mock.calls[1] as unknown as [string])[0]).toBe(next);
   });
 
   it('getPhoneNumber maps fields', async () => {

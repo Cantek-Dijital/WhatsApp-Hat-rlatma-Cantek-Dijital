@@ -54,10 +54,30 @@ describe('formatDiscountLabel', () => {
   });
 });
 
+describe('param sanitising', () => {
+  it('cleans whitespace and applies fallbacks', () => {
+    const p = buildTemplateParams(
+      'sepet_hatirlatma_1',
+      { ...ctx, firstName: '  Ayşe\n', storeName: '   ', productSummary: 'Kazak\t\n  ve   şapka', cartUrl: 'https://x.test' },
+      'Europe/Istanbul',
+    );
+    expect(p).toEqual(['Ayşe', 'mağaza', 'Kazak ve şapka', 'https://x.test']);
+    expect(buildTemplateParams('sepet_hatirlatma_2', { ...ctx, productSummary: '' }, 'Europe/Istanbul')[2]).toBe('ürünlerin');
+  });
+});
+
 describe('APP_TEMPLATES', () => {
+  it('bodies neither start nor end with a placeholder', () => {
+    for (const def of Object.values(APP_TEMPLATES)) {
+      expect(def.body).not.toMatch(/^\{\{\d+\}\}/);
+      expect(def.body).not.toMatch(/\{\{\d+\}\}$/);
+      expect(def.body.endsWith('İyi alışverişler!')).toBe(true);
+    }
+  });
+
   it('has verbatim bodies and example counts matching placeholders', () => {
     expect(APP_TEMPLATES.sepet_indirim.body).toBe(
-      'Merhaba {{1}}, {{2}} sepetindeki ürünler için sana özel {{3}} indirim kodun: {{4}}. Kod {{5}} tarihine kadar geçerli. Sepetine dön: {{6}}',
+      'Merhaba {{1}}, {{2}} sepetindeki ürünler için sana özel {{3}} indirim kodun: {{4}}. Kod {{5}} tarihine kadar geçerli. Sepetine dön: {{6}} İyi alışverişler!',
     );
     for (const def of Object.values(APP_TEMPLATES)) {
       const count = new Set(def.body.match(/\{\{\d+\}\}/g)).size;

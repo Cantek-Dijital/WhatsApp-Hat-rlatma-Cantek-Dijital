@@ -16,6 +16,7 @@ describe('verifyMetaSignature', () => {
     expect(verifyMetaSignature(body, 'sha256=zz', SECRET)).toBe(false);
     expect(verifyMetaSignature(body, sig, 'other')).toBe(false);
     expect(verifyMetaSignature(body + ' ', sig, SECRET)).toBe(false);
+    expect(verifyMetaSignature(body, 'sha256=' + createHmac('sha256', '').update(body).digest('hex'), '')).toBe(false);
   });
 });
 
@@ -48,12 +49,18 @@ describe('parseMetaWebhook', () => {
           { id: 'wamid.1', status: 'delivered' },
           { id: 'wamid.2', status: 'failed', errors: [{ code: 131026, title: 'Message undeliverable' }] },
           { id: 'wamid.3', status: 'deleted' },
+          { id: 'wamid.4', status: 'sent' },
+          { id: 'wamid.5', status: 'read' },
+          { id: 'wamid.6', status: 'failed', errors: [] },
         ],
       }),
     );
     expect(events).toEqual([
       { kind: 'status', messageId: 'wamid.1', status: 'delivered', errorTitle: null },
       { kind: 'status', messageId: 'wamid.2', status: 'failed', errorTitle: 'Message undeliverable' },
+      { kind: 'status', messageId: 'wamid.4', status: 'sent', errorTitle: null },
+      { kind: 'status', messageId: 'wamid.5', status: 'read', errorTitle: null },
+      { kind: 'status', messageId: 'wamid.6', status: 'failed', errorTitle: null },
     ]);
   });
 

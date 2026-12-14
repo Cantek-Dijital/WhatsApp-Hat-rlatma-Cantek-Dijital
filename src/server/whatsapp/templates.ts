@@ -14,7 +14,7 @@ export const APP_TEMPLATES: Record<AppTemplateName, AppTemplateDefinition> = {
     name: 'sepet_hatirlatma_1',
     language: 'tr',
     category: 'MARKETING',
-    body: 'Merhaba {{1}}, {{2}} mağazasındaki sepetinde ürünlerin seni bekliyor: {{3}}. Sepetine dönmek için: {{4}}',
+    body: 'Merhaba {{1}}, {{2}} mağazasındaki sepetinde ürünlerin seni bekliyor: {{3}}. Sepetine dönmek için: {{4}} İyi alışverişler!',
     example: ['Ayşe', 'Örnek Mağaza', 'Pamuklu Tişört ve 1 ürün daha', 'https://magaza.example.com/sepet/abc123'],
     quickReply: 'Bir daha gönderme',
   },
@@ -22,7 +22,7 @@ export const APP_TEMPLATES: Record<AppTemplateName, AppTemplateDefinition> = {
     name: 'sepet_hatirlatma_2',
     language: 'tr',
     category: 'MARKETING',
-    body: 'Merhaba {{1}}, {{3}} hâlâ {{2}} sepetinde. Siparişini tamamlamak için: {{4}}',
+    body: 'Merhaba {{1}}, {{3}} hâlâ {{2}} sepetinde. Siparişini tamamlamak için: {{4}} İyi alışverişler!',
     example: ['Ayşe', 'Örnek Mağaza', 'Pamuklu Tişört ve 1 ürün daha', 'https://magaza.example.com/sepet/abc123'],
     quickReply: 'Bir daha gönderme',
   },
@@ -30,7 +30,7 @@ export const APP_TEMPLATES: Record<AppTemplateName, AppTemplateDefinition> = {
     name: 'sepet_indirim',
     language: 'tr',
     category: 'MARKETING',
-    body: 'Merhaba {{1}}, {{2}} sepetindeki ürünler için sana özel {{3}} indirim kodun: {{4}}. Kod {{5}} tarihine kadar geçerli. Sepetine dön: {{6}}',
+    body: 'Merhaba {{1}}, {{2}} sepetindeki ürünler için sana özel {{3}} indirim kodun: {{4}}. Kod {{5}} tarihine kadar geçerli. Sepetine dön: {{6}} İyi alışverişler!',
     example: [
       'Ayşe',
       'Örnek Mağaza',
@@ -70,22 +70,34 @@ function formatDateTime(date: Date, timeZone: string): string {
   return `${get('day')}.${get('month')}.${get('year')} ${get('hour')}:${get('minute')}`;
 }
 
+/** Meta rules: no newlines/tabs, no runs of spaces, no leading/trailing whitespace; value must be non-empty. */
+function sanitizeParam(value: string | null | undefined, fallback: string): string {
+  const cleaned = (value ?? '').replace(/[\r\n\t]+/g, ' ').replace(/ {2,}/g, ' ').trim();
+  return cleaned || fallback;
+}
+
 export function buildTemplateParams(name: AppTemplateName, ctx: TemplateContext, timeZone: string): string[] {
-  const firstName = ctx.firstName?.trim() || FALLBACK_NAME;
+  return rawTemplateParams(name, ctx, timeZone).map((p, i) => sanitizeParam(p, i === 0 ? FALLBACK_NAME : '-'));
+}
+
+function rawTemplateParams(name: AppTemplateName, ctx: TemplateContext, timeZone: string): string[] {
+  const firstName = sanitizeParam(ctx.firstName, FALLBACK_NAME);
+  const storeName = sanitizeParam(ctx.storeName, 'mağaza');
+  const productSummary = sanitizeParam(ctx.productSummary, 'ürünlerin');
   if (name === 'sepet_indirim') {
     if (!ctx.discountLabel || !ctx.couponCode || !ctx.validUntil) {
       throw new Error('sepet_indirim requires discountLabel, couponCode and validUntil');
     }
     return [
       firstName,
-      ctx.storeName,
+      storeName,
       ctx.discountLabel,
       ctx.couponCode,
       formatDateTime(ctx.validUntil, timeZone),
       ctx.cartUrl,
     ];
   }
-  return [firstName, ctx.storeName, ctx.productSummary, ctx.cartUrl];
+  return [firstName, storeName, productSummary, ctx.cartUrl];
 }
 
 export function formatDiscountLabel(type: 'RATIO' | 'FIXED_AMOUNT', value: number, currencyCode: string): string {
