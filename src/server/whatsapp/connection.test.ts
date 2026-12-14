@@ -83,6 +83,41 @@ describe('getConnectionView / saveConnection', () => {
   });
 });
 
+describe('signed webhook state', () => {
+  const markSigned = () => prisma.whatsAppConnection.update({ where: { merchantId: 'm1' }, data: { signedWebhookAt: new Date() } });
+
+  it('reports webhookSigned from signedWebhookAt', async () => {
+    await saveConnection('m1', input);
+    expect((await getConnectionView('m1')).webhookSigned).toBe(false);
+    await markSigned();
+    expect((await getConnectionView('m1')).webhookSigned).toBe(true);
+  });
+
+  it('keeps the signed state when nothing changes', async () => {
+    await saveConnection('m1', input);
+    await markSigned();
+    expect((await saveConnection('m1', { phoneNumberId: 'PN1', wabaId: 'W1', accessToken: TOKEN, appSecret: SECRET })).webhookSigned).toBe(true);
+    expect((await saveConnection('m1', { phoneNumberId: 'PN1', wabaId: 'W1' })).webhookSigned).toBe(true);
+  });
+
+  it('clears the signed state and disables the flow when the App Secret changes', async () => {
+    await saveConnection('m1', input);
+    await verifyConnection('m1', fakeMeta());
+    await markSigned();
+    await saveFlowSettings('m1', { enabled: true, data: DEFAULT_FLOW_SETTINGS });
+    const v = await saveConnection('m1', { phoneNumberId: 'PN1', wabaId: 'W1', appSecret: 'another-secret' });
+    expect(v.webhookSigned).toBe(false);
+    expect(v.status).toBe('VERIFIED');
+    expect((await loadFlowSettings('m1')).enabled).toBe(false);
+  });
+
+  it('clears the signed state when credentials change', async () => {
+    await saveConnection('m1', input);
+    await markSigned();
+    expect((await saveConnection('m1', { phoneNumberId: 'PN2', wabaId: 'W1' })).webhookSigned).toBe(false);
+  });
+});
+
 describe('verifyConnection', () => {
   it('marks ERROR with lastError when Meta fails', async () => {
     await saveConnection('m1', input);
@@ -202,7 +237,7 @@ describe('markConnectionError', () => {
 describe('canEnableFlow', () => {
   const view = (o: Partial<ConnectionView> = {}): ConnectionView => ({
     status: 'VERIFIED', phoneNumberId: 'PN1', wabaId: 'W1', accessTokenLast4: '1234', displayName: 'x', qualityRating: null,
-    webhookUrl: 'u', verifyToken: 't', webhookVerified: true, hasAppSecret: true, lastError: null, ...o,
+    webhookUrl: 'u', verifyToken: 't', webhookVerified: true, webhookSigned: true, hasAppSecret: true, lastError: null, ...o,
   });
   const tpl = (name: TemplateView['name'], status: TemplateView['status']): TemplateView => ({ name, status, rejectedReason: null });
   const all = (status: TemplateView['status']): TemplateView[] => [tpl('sepet_hatirlatma_1', status), tpl('sepet_hatirlatma_2', status), tpl('sepet_indirim', status)];
@@ -212,6 +247,10 @@ describe('canEnableFlow', () => {
   });
   it('requires a verified webhook', () => {
     expect(canEnableFlow(view({ webhookVerified: false }), all('APPROVED'), DEFAULT_FLOW_SETTINGS)).toEqual({ ok: false, reason: 'WEBHOOK_NOT_VERIFIED' });
+  });
+  it('requires an App Secret and a signed Meta webhook', () => {
+    expect(canEnableFlow(view({ hasAppSecret: false }), all('APPROVED'), DEFAULT_FLOW_SETTINGS)).toEqual({ ok: false, reason: 'WEBHOOK_NOT_SIGNED' });
+    expect(canEnableFlow(view({ webhookSigned: false }), all('APPROVED'), DEFAULT_FLOW_SETTINGS)).toEqual({ ok: false, reason: 'WEBHOOK_NOT_SIGNED' });
   });
   it('requires used templates to be approved', () => {
     const t = all('APPROVED').map((x) => (x.name === 'sepet_indirim' ? { ...x, status: 'PENDING' as const } : x));

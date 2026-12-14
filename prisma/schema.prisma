@@ -101,6 +101,8 @@ model WhatsAppConnection {
   qualityRating     String?
   status            ConnectionStatus @default(NOT_CONNECTED)
   webhookVerifiedAt DateTime?
+  // First POST whose X-Hub-Signature-256 verified with the stored App Secret; cleared when credentials/secret change.
+  signedWebhookAt   DateTime?
   lastVerifiedAt    DateTime?
   lastError         String?
   createdAt         DateTime         @default(now())

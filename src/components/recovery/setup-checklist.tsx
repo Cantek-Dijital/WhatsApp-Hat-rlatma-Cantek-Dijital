@@ -17,6 +17,8 @@ export function isSetupComplete({ connection, templates, flow }: Omit<Props, 'on
   return (
     connection.status === 'VERIFIED' &&
     connection.webhookVerified &&
+    connection.hasAppSecret &&
+    connection.webhookSigned &&
     templatesApproved(flow.data, templates) &&
     flow.enabled
   );
@@ -34,6 +36,7 @@ export function SetupChecklist({ connection, templates, flow, onNavigate }: Prop
     credentials: Boolean(connection.phoneNumberId && connection.wabaId && connection.accessTokenLast4),
     verify: connection.status === 'VERIFIED',
     webhook: connection.webhookVerified,
+    signed: connection.hasAppSecret && connection.webhookSigned,
     templates: templatesApproved(flow.data, templates),
     flow: flow.enabled,
   };
@@ -67,6 +70,16 @@ export function SetupChecklist({ connection, templates, flow, onNavigate }: Prop
       actions: go('webhook', 'whatsapp', 'Webhook bilgilerini gör'),
     },
     {
+      id: 'signed',
+      label: 'İmzalı Meta bildirimi alın',
+      description:
+        'App Secret’ı kaydedip kendi numaranıza bir test mesajı gönderin. Mesajın durum bildirimi imzalı geldiğinde müşterilerin “Bir daha gönderme” yanıtları da işlenebilir.',
+      eta: '~1 dk',
+      requires: ['webhook'],
+      status: doneIds.signed ? 'done' : 'todo',
+      actions: go('signed', 'whatsapp', 'Test mesajı gönder'),
+    },
+    {
       id: 'templates',
       label: 'Şablonlar onaylansın',
       description: 'Mesaj şablonlarını Meta’ya gönderin; onay genellikle kısa sürede gelir.',
@@ -80,7 +93,7 @@ export function SetupChecklist({ connection, templates, flow, onNavigate }: Prop
       label: 'Akışı açın',
       description: 'Hatırlatma adımlarını kontrol edip akışı etkinleştirin.',
       eta: '~1 dk',
-      requires: ['webhook', 'templates'],
+      requires: ['signed', 'templates'],
       status: doneIds.flow ? 'done' : 'todo',
       actions: go('flow', 'flow', 'Akış sekmesine git'),
     },

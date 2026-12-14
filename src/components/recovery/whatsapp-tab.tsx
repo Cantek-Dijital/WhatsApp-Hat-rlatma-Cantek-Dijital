@@ -83,7 +83,7 @@ function CopyField({ id, label, value }: { id: string; label: string; value: str
 export function WhatsAppTab({ token, form, onFormChange, connection, templates, onConnectionChange, onTemplatesChange }: Props) {
   const { phoneNumberId, wabaId, accessToken, appSecret, testPhone } = form;
   const set = (patch: Partial<WhatsAppForm>) => onFormChange({ ...form, ...patch });
-  const [busy, setBusy] = useState<null | 'save' | 'verify' | 'test' | 'submit' | 'refresh'>(null);
+  const [busy, setBusy] = useState<null | 'save' | 'verify' | 'test' | 'submit' | 'refresh' | 'status'>(null);
 
   async function run<T>(kind: NonNullable<typeof busy>, task: () => Promise<T>, failure: string): Promise<T | undefined> {
     setBusy(kind);
@@ -128,7 +128,19 @@ export function WhatsAppTab({ token, form, onFormChange, connection, templates, 
 
   async function handleTest() {
     const res = await run('test', () => ApiRequests.recovery.sendTestMessage(token, testPhone), 'Test mesajı gönderilemedi.');
-    if (res?.data?.data?.sent) toast.success('Test mesajı gönderildi');
+    if (res?.data?.data?.sent) {
+      toast.success(
+        connection.webhookSigned
+          ? 'Test mesajı gönderildi'
+          : 'Test mesajı gönderildi. Meta’nın imzalı durum bildirimi birkaç saniye içinde gelir; ardından webhook durumunu yenileyin.',
+      );
+    }
+  }
+
+  async function handleRefreshStatus() {
+    const res = await run('status', () => ApiRequests.recovery.getWhatsApp(token), 'Webhook durumu alınamadı.');
+    const view = res?.data?.data;
+    if (view) onConnectionChange(view);
   }
 
   async function handleSubmitTemplates() {
@@ -145,6 +157,7 @@ export function WhatsAppTab({ token, form, onFormChange, connection, templates, 
   }
 
   const verified = connection.status === 'VERIFIED';
+  const signed = connection.hasAppSecret && connection.webhookSigned;
   const canSave = phoneNumberId.trim() !== '' && wabaId.trim() !== '' && (connection.accessTokenLast4 !== null || accessToken.trim() !== '');
 
   return (
@@ -232,6 +245,24 @@ export function WhatsAppTab({ token, form, onFormChange, connection, templates, 
                 {connection.webhookVerified ? 'Doğrulandı' : 'Meta doğrulaması bekleniyor'}
               </Badge>
             </div>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-sm">
+                <span className="text-muted-foreground">İmzalı bildirim</span>
+                <Badge status={signed ? 'success' : 'warning'} dot>
+                  {signed ? 'Alındı' : connection.hasAppSecret ? 'Bekleniyor' : 'App Secret gerekli'}
+                </Badge>
+              </div>
+              <Button variant="outline" size="sm" disabled={busy !== null} onClick={() => void handleRefreshStatus()}>
+                Durumu yenile
+              </Button>
+            </div>
+            {!signed && (
+              <FieldDescription>
+                Müşterinin “Bir daha gönderme” yanıtı yalnızca App Secret ile imzası doğrulanan bildirimlerle işlenir. Kendi
+                numaranıza bir test mesajı gönderin: Meta’nın bu mesaj için gönderdiği durum bildirimi (gönderildi/iletildi)
+                imzalı bir bildirim üretir. Bildirim gelmezse App Secret’ı kontrol edin. Bu adım tamamlanmadan akış açılamaz.
+              </FieldDescription>
+            )}
           </CardContent>
         </Card>
       </SettingsGroup>

@@ -24,6 +24,7 @@ export const TEMPLATE_STATUS: Record<
 export const ENABLE_BLOCK_MESSAGES: Record<string, string> = {
   NOT_VERIFIED: 'Önce WhatsApp bağlantısını doğrulayın',
   WEBHOOK_NOT_VERIFIED: 'Meta bildirim (webhook) kurulumunu tamamlayın',
+  WEBHOOK_NOT_SIGNED: 'Meta bildirimleri imza ile doğrulanamadı — App Secret’ı kontrol edin ve bir test mesajı gönderin',
   TEMPLATE_NOT_APPROVED: 'Kullanılan şablonlar Meta onayı bekliyor',
 };
 

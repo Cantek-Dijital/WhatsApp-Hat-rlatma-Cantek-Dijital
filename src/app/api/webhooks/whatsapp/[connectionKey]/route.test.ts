@@ -78,6 +78,14 @@ describe('POST /api/webhooks/whatsapp/[connectionKey]', () => {
     expect((await POST(post(body, null), ctx(key))).status).toBe(401);
   });
 
+  it('records signedWebhookAt only for a correctly signed request', async () => {
+    const body = payload({ statuses: [{ id: 'wamid.unknown', status: 'delivered' }] });
+    await POST(post(body, sign(body, 'other-secret')), ctx(key));
+    expect((await getConnectionView('m1')).webhookSigned).toBe(false);
+    expect((await POST(post(body, sign(body)), ctx(key))).status).toBe(200);
+    expect((await getConnectionView('m1')).webhookSigned).toBe(true);
+  });
+
   it('rejects with 401 when the connection has no app secret', async () => {
     await prisma.whatsAppConnection.update({ where: { merchantId: 'm1' }, data: { appSecretEnc: null } });
     const body = payload({});

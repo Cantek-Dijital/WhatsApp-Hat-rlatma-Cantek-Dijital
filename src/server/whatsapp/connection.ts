@@ -16,6 +16,8 @@ export type ConnectionView = {
   webhookUrl: string;
   verifyToken: string;
   webhookVerified: boolean;
+  /** A Meta POST signed with the stored App Secret has been received (opt-out replies can be trusted). */
+  webhookSigned: boolean;
   hasAppSecret: boolean;
   lastError: string | null;
 };
@@ -38,6 +40,7 @@ function toView(row: {
   connectionKey: string;
   verifyToken: string;
   webhookVerifiedAt: Date | null;
+  signedWebhookAt: Date | null;
   appSecretEnc: string | null;
   lastError: string | null;
 }): ConnectionView {
@@ -51,6 +54,7 @@ function toView(row: {
     webhookUrl: `${serverConfig.deployUrl}/api/webhooks/whatsapp/${row.connectionKey}`,
     verifyToken: row.verifyToken,
     webhookVerified: row.webhookVerifiedAt !== null,
+    webhookSigned: row.signedWebhookAt !== null,
     hasAppSecret: row.appSecretEnc !== null,
     lastError: row.lastError,
   };
@@ -87,15 +91,20 @@ export async function saveConnection(
   const accessToken = input.accessToken?.trim() || null;
   const appSecret = input.appSecret?.trim() || null;
 
-  let tokenChanged = false;
-  if (accessToken) {
+  const secretChanged = (stored: string | null, next: string | null): boolean => {
+    if (!next) return false;
+    if (!stored) return true;
     try {
-      tokenChanged = !row.accessTokenEnc || decryptSecret(row.accessTokenEnc) !== accessToken;
+      return decryptSecret(stored) !== next;
     } catch {
-      tokenChanged = true;
+      return true;
     }
-  }
+  };
+  const tokenChanged = secretChanged(row.accessTokenEnc, accessToken);
+  const appSecretChanged = secretChanged(row.appSecretEnc, appSecret);
   const credentialsChanged = row.phoneNumberId !== phoneNumberId || row.wabaId !== wabaId || tokenChanged;
+  // A new number or secret must prove again that Meta's signed notifications (opt-out replies) reach us.
+  const signatureReset = credentialsChanged || appSecretChanged;
 
   const updated = await prisma.whatsAppConnection.update({
     where: { merchantId },
@@ -107,9 +116,10 @@ export async function saveConnection(
       ...(credentialsChanged
         ? { status: 'NOT_CONNECTED', displayName: null, qualityRating: null, lastVerifiedAt: null, lastError: null }
         : {}),
+      ...(signatureReset ? { signedWebhookAt: null } : {}),
     },
   });
-  if (credentialsChanged) await disableFlow(merchantId);
+  if (signatureReset) await disableFlow(merchantId);
   return toView(updated);
 }
 
@@ -174,6 +184,11 @@ export async function getMetaClientForMerchant(merchantId: string): Promise<Meta
     return null;
   }
   return createMetaClient({ phoneNumberId: row.phoneNumberId, wabaId: row.wabaId, accessToken });
+}
+
+/** Records the first Meta POST whose signature verified; later calls are no-ops. */
+export async function markWebhookSigned(connectionKey: string, at: Date): Promise<void> {
+  await prisma.whatsAppConnection.updateMany({ where: { connectionKey, signedWebhookAt: null }, data: { signedWebhookAt: at } });
 }
 
 export async function getAppSecretForConnectionKey(
@@ -276,13 +291,17 @@ export async function getStoredTemplates(merchantId: string): Promise<TemplateVi
   });
 }
 
+export type EnableBlockReason = 'NOT_VERIFIED' | 'WEBHOOK_NOT_VERIFIED' | 'WEBHOOK_NOT_SIGNED' | 'TEMPLATE_NOT_APPROVED';
+
 export function canEnableFlow(
   view: ConnectionView,
   templates: TemplateView[],
   settings: FlowSettingsData,
-): { ok: true } | { ok: false; reason: 'NOT_VERIFIED' | 'WEBHOOK_NOT_VERIFIED' | 'TEMPLATE_NOT_APPROVED' } {
+): { ok: true } | { ok: false; reason: EnableBlockReason } {
   if (view.status !== 'VERIFIED') return { ok: false, reason: 'NOT_VERIFIED' };
   if (!view.webhookVerified) return { ok: false, reason: 'WEBHOOK_NOT_VERIFIED' };
+  // Without a verified signature every opt-out POST is rejected, so the opt-out button would silently do nothing.
+  if (!view.hasAppSecret || !view.webhookSigned) return { ok: false, reason: 'WEBHOOK_NOT_SIGNED' };
 
   const needed = new Set<AppTemplateName>(settings.steps.map((s) => s.templateName));
   if (settings.discountEnabled) needed.add('sepet_hatirlatma_2');

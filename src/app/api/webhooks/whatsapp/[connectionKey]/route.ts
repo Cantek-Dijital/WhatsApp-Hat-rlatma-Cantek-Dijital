@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { createIkasGateway, type IkasGateway } from '@/server/ikas/gateway';
 import { applyOptOut, applyStatusUpdate, isOptOutMessage } from '@/server/recovery/opt-out';
-import { getAppSecretForConnectionKey, getMetaClientForMerchant } from '@/server/whatsapp/connection';
+import { getAppSecretForConnectionKey, getMetaClientForMerchant, markWebhookSigned } from '@/server/whatsapp/connection';
 import { parseMetaWebhook, verifyMetaSignature } from '@/server/whatsapp/webhook';
 
 type Ctx = { params: Promise<{ connectionKey: string }> };
@@ -48,6 +48,8 @@ export async function POST(request: NextRequest, { params }: Ctx) {
   ) {
     return NextResponse.json({ error: 'invalid signature' }, { status: 401 });
   }
+  // Proof that opt-out replies can be authenticated; the flow cannot be enabled before this.
+  await markWebhookSigned(connectionKey, new Date());
 
   let body: unknown;
   try {

@@ -71,6 +71,7 @@ CREATE TABLE "WhatsAppConnection" (
     "qualityRating" TEXT,
     "status" "ConnectionStatus" NOT NULL DEFAULT 'NOT_CONNECTED',
     "webhookVerifiedAt" TIMESTAMP(3),
+    "signedWebhookAt" TIMESTAMP(3),
     "lastVerifiedAt" TIMESTAMP(3),
     "lastError" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
