@@ -143,6 +143,25 @@ describe('credential failures disable the flow', () => {
     await expectDisabled();
   });
 
+  it('a transient Meta error keeps VERIFIED status and the enabled flow', async () => {
+    await saveConnection('m1', input);
+    await verifyConnection('m1', fakeMeta());
+    await enabledFlowWithPending();
+    const v = await verifyConnection('m1', fakeMeta({ getPhoneNumber: vi.fn(async () => { throw new MetaApiError('Meta API error: HTTP 503', { code: null, httpStatus: 503 }); }) }));
+    expect(v.status).toBe('VERIFIED');
+    expect(v.lastError).toContain('503');
+    expect((await loadFlowSettings('m1')).enabled).toBe(true);
+    expect((await prisma.scheduledMessage.findFirstOrThrow()).status).toBe('PENDING');
+  });
+
+  it('corrupted app secret: getAppSecretForConnectionKey returns null', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await saveConnection('m1', input);
+    const row = await prisma.whatsAppConnection.update({ where: { merchantId: 'm1' }, data: { appSecretEnc: 'garbage' } });
+    expect(await getAppSecretForConnectionKey(row.connectionKey)).toBeNull();
+    spy.mockRestore();
+  });
+
   it('corrupted ciphertext: verifyConnection reports ERROR and disables the flow', async () => {
     await saveConnection('m1', input);
     await enabledFlowWithPending();

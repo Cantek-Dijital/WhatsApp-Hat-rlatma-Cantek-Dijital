@@ -150,6 +150,14 @@ export async function verifyConnection(merchantId: string, client?: MetaClient):
     });
     return toView(updated);
   } catch (error) {
+    if (error instanceof MetaApiError && error.isTransient) {
+      // Transient Meta problem (5xx, timeout, network, rate limit): keep status and flow, let the merchant retry.
+      const updated = await prisma.whatsAppConnection.update({
+        where: { merchantId },
+        data: { lastError: safeErrorMessage(error) },
+      });
+      return toView(updated);
+    }
     await markConnectionError(merchantId, safeErrorMessage(error));
     return getConnectionView(merchantId);
   }
@@ -173,11 +181,17 @@ export async function getAppSecretForConnectionKey(
 ): Promise<{ merchantId: string; appSecret: string | null; verifyToken: string } | null> {
   const row = await prisma.whatsAppConnection.findUnique({ where: { connectionKey } });
   if (!row) return null;
-  return {
-    merchantId: row.merchantId,
-    appSecret: row.appSecretEnc ? decryptSecret(row.appSecretEnc) : null,
-    verifyToken: row.verifyToken,
-  };
+  let appSecret: string | null = null;
+  if (row.appSecretEnc) {
+    try {
+      appSecret = decryptSecret(row.appSecretEnc);
+    } catch {
+      // Treated as "no secret": the webhook then fails signature verification.
+      console.error('[whatsapp] app secret could not be decrypted for a connection');
+      return null;
+    }
+  }
+  return { merchantId: row.merchantId, appSecret, verifyToken: row.verifyToken };
 }
 
 async function disableFlow(merchantId: string): Promise<void> {
