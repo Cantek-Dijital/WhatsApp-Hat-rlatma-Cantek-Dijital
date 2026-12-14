@@ -7,12 +7,20 @@ const OPT_OUT_PAYLOAD = 'OPT_OUT';
 const STOP_WORDS = new Set(['dur', 'stop', 'iptal']);
 const CONFIRMATION_TEXT = 'Artık sepet hatırlatması almayacaksınız.';
 
+// Lowercase (Turkish), fold dotless i, and drop leading/trailing punctuation, digits, whitespace and emoji.
+function normalizeText(text: string): string {
+  return text
+    .toLocaleLowerCase('tr-TR')
+    .replace(/ı/g, 'i')
+    .replace(/^[^\p{L}]+|[^\p{L}]+$/gu, '');
+}
+
 export function isOptOutMessage(ev: { text: string | null; buttonPayload: string | null }): {
   optOut: boolean;
   source: 'BUTTON' | 'TEXT' | null;
 } {
   if (ev.buttonPayload === OPT_OUT_PAYLOAD) return { optOut: true, source: 'BUTTON' };
-  if (ev.text !== null && STOP_WORDS.has(ev.text.trim().toLocaleLowerCase('tr-TR').replace(/ı/g, 'i'))) {
+  if (ev.text !== null && STOP_WORDS.has(normalizeText(ev.text))) {
     return { optOut: true, source: 'TEXT' };
   }
   return { optOut: false, source: null };
@@ -57,13 +65,16 @@ export async function applyOptOut(args: {
 
   const customerIds = await customerIdsForPhone(merchantId, phone);
   const key = { merchantId_phone: { merchantId, phone } };
-  const isNew = (await prisma.optOut.findUnique({ where: key })) === null;
-  await prisma.optOut.upsert({
-    where: key,
-    create: { merchantId, phone, source, customerId: customerIds[0] ?? null },
-    // A repeat opt-out may involve new customers: re-sync them all and only mark synced once every update succeeds.
-    update: customerIds[0] ? { customerId: customerIds[0], syncedToIkas: false } : {},
+  // Atomic "first opt-out" decision: only one concurrent delivery can insert the row.
+  const created = await prisma.optOut.createMany({
+    data: [{ merchantId, phone, source, customerId: customerIds[0] ?? null }],
+    skipDuplicates: true,
   });
+  const isNew = created.count === 1;
+  if (!isNew && customerIds[0]) {
+    // A repeat opt-out may involve new customers: re-sync them all and only mark synced once every update succeeds.
+    await prisma.optOut.update({ where: key, data: { customerId: customerIds[0], syncedToIkas: false } });
+  }
 
   // SENDING messages are guarded by the sender, which re-reads OptOut right before sending.
   await prisma.$transaction([

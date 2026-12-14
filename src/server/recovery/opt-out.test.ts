@@ -44,10 +44,10 @@ describe('isOptOutMessage', () => {
   it('detects the quick reply payload', () => {
     expect(isOptOutMessage({ text: null, buttonPayload: 'OPT_OUT' })).toEqual({ optOut: true, source: 'BUTTON' });
   });
-  it.each([' DUR ', 'Dur', 'DUR', 'İPTAL', 'iptal', 'IPTAL', 'Iptal', 'STOP'])('detects stop word %j', (text) => {
+  it.each([' DUR ', 'Dur', 'DUR', 'İPTAL', 'iptal', 'IPTAL', 'Iptal', 'STOP', 'Dur.', 'iptal!', 'STOP 🙏', '  ...dur?! '])('detects stop word %j', (text) => {
     expect(isOptOutMessage({ text, buttonPayload: null })).toEqual({ optOut: true, source: 'TEXT' });
   });
-  it.each(['durum nedir', 'teşekkürler', null])('ignores %j', (text) => {
+  it.each(['durum nedir', 'teşekkürler', 'dur dur', '!!!', null])('ignores %j', (text) => {
     expect(isOptOutMessage({ text, buttonPayload: null })).toEqual({ optOut: false, source: null });
   });
 });
@@ -132,6 +132,15 @@ describe('applyOptOut', () => {
     const m = meta();
     await applyOptOut({ merchantId: 'm1', phone: PHONE, source: 'BUTTON', gw: gw().gw, meta: m.meta });
     await applyOptOut({ merchantId: 'm1', phone: PHONE, source: 'BUTTON', gw: gw().gw, meta: m.meta });
+    expect(m.sendText).toHaveBeenCalledTimes(1);
+  });
+
+  it('handles two concurrent first opt-outs atomically: one row, one confirmation, no throw', async () => {
+    await seedCart('k1');
+    const m = meta();
+    const run = () => applyOptOut({ merchantId: 'm1', phone: PHONE, source: 'BUTTON', gw: gw().gw, meta: m.meta });
+    await expect(Promise.all([run(), run()])).resolves.toBeDefined();
+    expect(await prisma.optOut.count()).toBe(1);
     expect(m.sendText).toHaveBeenCalledTimes(1);
   });
 
