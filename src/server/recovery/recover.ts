@@ -119,6 +119,8 @@ export async function handleAppDeleted(merchantId: string, now: Date): Promise<v
     }),
     prisma.optOut.deleteMany({ where: { merchantId } }),
     prisma.flowSettings.updateMany({ where: { merchantId }, data: { enabled: false } }),
-    prisma.merchant.updateMany({ where: { id: merchantId }, data: { uninstalledAt: now } }),
+    // The ikas OAuth token is a secret we no longer may use; a reinstall stores a new one. The merchant row stays.
+    prisma.authToken.deleteMany({ where: { merchantId } }),
+    prisma.merchant.updateMany({ where: { id: merchantId }, data: { uninstalledAt: now, webhooksRegisteredAt: null } }),
   ]);
 }

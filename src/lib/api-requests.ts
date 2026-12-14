@@ -46,9 +46,16 @@ export const ApiRequests = {
   },
   recovery: {
     getSettings: (token: string) =>
-      makeGetRequest<{ enabled: boolean; data: FlowSettingsData }>({ url: '/api/ikas/recovery/settings', token }),
+      makeGetRequest<{ enabled: boolean; data: FlowSettingsData; ikasWebhookRegistered: boolean }>({
+        url: '/api/ikas/recovery/settings',
+        token,
+      }),
     saveSettings: (token: string, body: { enabled: boolean; data: FlowSettingsData }) =>
-      makePutRequest<{ enabled: boolean; data: FlowSettingsData }>({ url: '/api/ikas/recovery/settings', data: body, token }),
+      makePutRequest<{ enabled: boolean; data: FlowSettingsData; ikasWebhookRegistered: boolean }>({
+        url: '/api/ikas/recovery/settings',
+        data: body,
+        token,
+      }),
     getWhatsApp: (token: string) => makeGetRequest<ConnectionView>({ url: '/api/ikas/recovery/whatsapp', token }),
     saveWhatsApp: (
       token: string,

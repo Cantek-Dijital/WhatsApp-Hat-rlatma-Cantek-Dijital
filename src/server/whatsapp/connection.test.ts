@@ -235,6 +235,7 @@ describe('markConnectionError', () => {
 });
 
 describe('canEnableFlow', () => {
+  const ready = { ikasWebhookRegistered: true };
   const view = (o: Partial<ConnectionView> = {}): ConnectionView => ({
     status: 'VERIFIED', phoneNumberId: 'PN1', wabaId: 'W1', accessTokenLast4: '1234', displayName: 'x', qualityRating: null,
     webhookUrl: 'u', verifyToken: 't', webhookVerified: true, webhookSigned: true, hasAppSecret: true, lastError: null, ...o,
@@ -243,27 +244,33 @@ describe('canEnableFlow', () => {
   const all = (status: TemplateView['status']): TemplateView[] => [tpl('sepet_hatirlatma_1', status), tpl('sepet_hatirlatma_2', status), tpl('sepet_indirim', status)];
 
   it('requires a verified connection', () => {
-    expect(canEnableFlow(view({ status: 'ERROR' }), all('APPROVED'), DEFAULT_FLOW_SETTINGS)).toEqual({ ok: false, reason: 'NOT_VERIFIED' });
+    expect(canEnableFlow(view({ status: 'ERROR' }), all('APPROVED'), DEFAULT_FLOW_SETTINGS, ready)).toEqual({ ok: false, reason: 'NOT_VERIFIED' });
   });
   it('requires a verified webhook', () => {
-    expect(canEnableFlow(view({ webhookVerified: false }), all('APPROVED'), DEFAULT_FLOW_SETTINGS)).toEqual({ ok: false, reason: 'WEBHOOK_NOT_VERIFIED' });
+    expect(canEnableFlow(view({ webhookVerified: false }), all('APPROVED'), DEFAULT_FLOW_SETTINGS, ready)).toEqual({ ok: false, reason: 'WEBHOOK_NOT_VERIFIED' });
   });
   it('requires an App Secret and a signed Meta webhook', () => {
-    expect(canEnableFlow(view({ hasAppSecret: false }), all('APPROVED'), DEFAULT_FLOW_SETTINGS)).toEqual({ ok: false, reason: 'WEBHOOK_NOT_SIGNED' });
-    expect(canEnableFlow(view({ webhookSigned: false }), all('APPROVED'), DEFAULT_FLOW_SETTINGS)).toEqual({ ok: false, reason: 'WEBHOOK_NOT_SIGNED' });
+    expect(canEnableFlow(view({ hasAppSecret: false }), all('APPROVED'), DEFAULT_FLOW_SETTINGS, ready)).toEqual({ ok: false, reason: 'WEBHOOK_NOT_SIGNED' });
+    expect(canEnableFlow(view({ webhookSigned: false }), all('APPROVED'), DEFAULT_FLOW_SETTINGS, ready)).toEqual({ ok: false, reason: 'WEBHOOK_NOT_SIGNED' });
   });
   it('requires used templates to be approved', () => {
     const t = all('APPROVED').map((x) => (x.name === 'sepet_indirim' ? { ...x, status: 'PENDING' as const } : x));
-    expect(canEnableFlow(view(), t, DEFAULT_FLOW_SETTINGS)).toEqual({ ok: false, reason: 'TEMPLATE_NOT_APPROVED' });
+    expect(canEnableFlow(view(), t, DEFAULT_FLOW_SETTINGS, ready)).toEqual({ ok: false, reason: 'TEMPLATE_NOT_APPROVED' });
   });
   it('requires the discount fallback template when discount is enabled, but not otherwise', () => {
     const steps = [{ delayMinutes: 60, templateName: 'sepet_hatirlatma_1' as const, withDiscount: false }];
     const t = [tpl('sepet_hatirlatma_1', 'APPROVED'), tpl('sepet_hatirlatma_2', 'PENDING')];
-    expect(canEnableFlow(view(), t, { ...DEFAULT_FLOW_SETTINGS, steps, discountEnabled: true })).toEqual({ ok: false, reason: 'TEMPLATE_NOT_APPROVED' });
-    expect(canEnableFlow(view(), t, { ...DEFAULT_FLOW_SETTINGS, steps, discountEnabled: false })).toEqual({ ok: true });
+    expect(canEnableFlow(view(), t, { ...DEFAULT_FLOW_SETTINGS, steps, discountEnabled: true }, ready)).toEqual({ ok: false, reason: 'TEMPLATE_NOT_APPROVED' });
+    expect(canEnableFlow(view(), t, { ...DEFAULT_FLOW_SETTINGS, steps, discountEnabled: false }, ready)).toEqual({ ok: true });
+  });
+  it('requires the ikas order webhook to be registered', () => {
+    expect(canEnableFlow(view(), all('APPROVED'), DEFAULT_FLOW_SETTINGS, { ikasWebhookRegistered: false })).toEqual({
+      ok: false,
+      reason: 'IKAS_WEBHOOK_MISSING',
+    });
   });
   it('is ok when everything is ready', () => {
-    expect(canEnableFlow(view(), all('APPROVED'), DEFAULT_FLOW_SETTINGS)).toEqual({ ok: true });
+    expect(canEnableFlow(view(), all('APPROVED'), DEFAULT_FLOW_SETTINGS, { ikasWebhookRegistered: true })).toEqual({ ok: true });
   });
 });
 

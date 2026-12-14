@@ -40,8 +40,12 @@ Diğer komutlar: `pnpm lint`, `pnpm build`, `pnpm codegen` (ikas GraphQL değiş
 - `ikas.config.json` ve ikas Partners'taki uygulama kaydında OAuth yönlendirme adresini (`oauthRedirectPath`:
   `/api/oauth/callback/ikas`) ve uygulama adresini canlı alan adına güncelleyin; `NEXT_PUBLIC_DEPLOY_URL` aynı alan adı olmalıdır.
 - ikas Partners'ta uygulamanın abonelik (ödeme) planını tanımlayın; lisans yalnızca etkin bir abonelik varken mesaj gönderir.
-- Ödeme webhook adresi: `<alan adı>/api/webhooks/payment`; ikas webhook'ları (`order/created`, `app/deleted`) uygulama
-  yetkilendirilirken kaydedilir.
+- Ödeme webhook adresi: `<alan adı>/api/webhooks/payment`.
+- ikas webhook'ları (`store/order/created` ve `store/app/deleted`) uygulama yetkilendirilirken `<alan adı>/api/webhooks/ikas`
+  adresine kaydedilir. ikas bu ikisini birlikte kabul etmezse yalnızca `store/order/created` kaydedilir ve bu durum loglanır
+  (o durumda kaldırma temizliği webhook ile tetiklenmez). Kayıt başarısız olursa dakikalık görev en fazla 15 dakikada bir
+  yeniden dener; kayıt tamamlanana kadar panelde akış açılamaz. `store/app/deleted` gelince bekleyen mesajlar iptal edilir,
+  WhatsApp bağlantısı, opt-out kayıtları ve ikas erişim anahtarı silinir, sepetlerdeki kişisel veriler anonimleştirilir.
 
 ## Meta (WhatsApp Cloud API) kurulumu
 

@@ -2,14 +2,14 @@
 
 import { Button } from '@/components/ui/button';
 import { Launchpad, type LaunchpadStep } from '@/components/ikas/launchpad';
-import type { FlowSettingsData } from '@/server/recovery/settings';
 import type { ConnectionView, TemplateView } from '@/server/whatsapp/connection';
 import { templatesApproved, type TabValue } from './recovery-format';
+import type { FlowState } from './use-recovery-data';
 
 type Props = {
   connection: ConnectionView;
   templates: TemplateView[];
-  flow: { enabled: boolean; data: FlowSettingsData };
+  flow: FlowState;
   onNavigate: (tab: TabValue) => void;
 };
 
@@ -20,6 +20,7 @@ export function isSetupComplete({ connection, templates, flow }: Omit<Props, 'on
     connection.hasAppSecret &&
     connection.webhookSigned &&
     templatesApproved(flow.data, templates) &&
+    flow.ikasWebhookRegistered &&
     flow.enabled
   );
 }
@@ -38,6 +39,7 @@ export function SetupChecklist({ connection, templates, flow, onNavigate }: Prop
     webhook: connection.webhookVerified,
     signed: connection.hasAppSecret && connection.webhookSigned,
     templates: templatesApproved(flow.data, templates),
+    ikasWebhook: flow.ikasWebhookRegistered,
     flow: flow.enabled,
   };
   const currentId = (Object.keys(doneIds) as Array<keyof typeof doneIds>).find((id) => !doneIds[id]);
@@ -89,11 +91,20 @@ export function SetupChecklist({ connection, templates, flow, onNavigate }: Prop
       actions: go('templates', 'whatsapp', 'Şablonlara git'),
     },
     {
+      id: 'ikasWebhook',
+      label: 'Sipariş bildirimi (ikas webhook) kaydı',
+      description: flow.ikasWebhookRegistered
+        ? 'Sipariş veren müşterilere hatırlatma gönderilmez.'
+        : 'ikas sipariş bildirimi kaydedilemedi; birkaç dakika içinde otomatik olarak tekrar denenecek. Sizin bir şey yapmanız gerekmez.',
+      eta: 'Otomatik',
+      status: doneIds.ikasWebhook ? 'done' : 'todo',
+    },
+    {
       id: 'flow',
       label: 'Akışı açın',
       description: 'Hatırlatma adımlarını kontrol edip akışı etkinleştirin.',
       eta: '~1 dk',
-      requires: ['signed', 'templates'],
+      requires: ['signed', 'templates', 'ikasWebhook'],
       status: doneIds.flow ? 'done' : 'todo',
       actions: go('flow', 'flow', 'Akış sekmesine git'),
     },

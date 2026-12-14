@@ -136,8 +136,18 @@ describe('handleAppDeleted', () => {
     await prisma.flowSettings.create({ data: { merchantId: M, enabled: true, settingsJson: {} } });
     await prisma.merchant.create({ data: { id: 'm2', authorizedAppId: 'app2', storeName: 'Other' } });
     await prisma.whatsAppConnection.create({ data: { merchantId: 'm2', connectionKey: 'k2', verifyToken: 'v' } });
+    const token = (id: string, merchantId: string) => ({
+      id, authorizedAppId: id, merchantId, accessToken: 'at', tokenType: 'bearer', expiresIn: 3600,
+      expireDate: NOW, refreshToken: 'rt',
+    });
+    await prisma.authToken.create({ data: token('app1', M) });
+    await prisma.authToken.create({ data: token('app2', 'm2') });
 
     await handleAppDeleted(M, NOW);
+
+    expect(await prisma.authToken.count({ where: { merchantId: M } })).toBe(0);
+    expect(await prisma.authToken.count({ where: { merchantId: 'm2' } })).toBe(1);
+    expect(await prisma.merchant.count({ where: { id: M } })).toBe(1);
 
     expect(await prisma.whatsAppConnection.count({ where: { merchantId: M } })).toBe(0);
     expect(await prisma.whatsAppConnection.count({ where: { merchantId: 'm2' } })).toBe(1);

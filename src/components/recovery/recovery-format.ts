@@ -26,6 +26,7 @@ export const ENABLE_BLOCK_MESSAGES: Record<string, string> = {
   WEBHOOK_NOT_VERIFIED: 'Meta bildirim (webhook) kurulumunu tamamlayın',
   WEBHOOK_NOT_SIGNED: 'Meta bildirimleri imza ile doğrulanamadı — App Secret’ı kontrol edin ve bir test mesajı gönderin',
   TEMPLATE_NOT_APPROVED: 'Kullanılan şablonlar Meta onayı bekliyor',
+  IKAS_WEBHOOK_MISSING: 'ikas sipariş bildirimi kaydedilemedi; birkaç dakika içinde tekrar denenecek',
 };
 
 /** Same rule as the server's canEnableFlow: the templates the flow depends on. */

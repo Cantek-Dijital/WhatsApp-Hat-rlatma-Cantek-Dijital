@@ -1,7 +1,7 @@
 import { Client } from 'pg';
 import { prisma } from '@/lib/prisma';
 import { serverConfig } from '@/server/config';
-import { refreshLicence } from '@/server/merchant/onboarding';
+import { refreshLicence, registerIkasWebhooks } from '@/server/merchant/onboarding';
 import { captureMerchantCarts, isCaptureDue } from '@/server/recovery/capture';
 import { retryUnsyncedOptOuts } from '@/server/recovery/opt-out';
 import { anonymizeOldCarts } from '@/server/recovery/retention';
@@ -12,6 +12,7 @@ import type { IkasGateway } from '@/server/ikas/gateway';
 export const TICK_LOCK_KEY = 727001;
 const LICENCE_MAX_AGE_MS = 6 * 3_600_000;
 const LICENCE_RETRY_MS = 3_600_000;
+const WEBHOOK_RETRY_MS = 15 * 60_000;
 const RETENTION_KEY = 'retention:lastRun';
 
 export type TickDeps = SendDeps & { now(): Date };
@@ -22,7 +23,13 @@ function describeError(error: unknown): string {
 }
 
 async function processMerchant(
-  merchant: { id: string; licenceActive: boolean; licenceCheckedAt: Date | null; lastCaptureAt: Date | null },
+  merchant: {
+    id: string;
+    licenceActive: boolean;
+    licenceCheckedAt: Date | null;
+    lastCaptureAt: Date | null;
+    webhooksRegisteredAt: Date | null;
+  },
   deps: TickDeps,
   now: Date,
 ): Promise<boolean> {
@@ -31,7 +38,7 @@ async function processMerchant(
 
   // Capture uses the last known licence state; a failed or throttled refresh must never block capture or the opt-out retry.
   let licenceActive = merchant.licenceActive;
-  let refreshFailed = false;
+  let hadError = false;
   const stale = !merchant.licenceCheckedAt || now.getTime() - merchant.licenceCheckedAt.getTime() > LICENCE_MAX_AGE_MS;
   if (stale) {
     // A failing refresh leaves licenceCheckedAt stale, so attempts get their own timestamp: at most one per hour.
@@ -42,7 +49,7 @@ async function processMerchant(
       try {
         licenceActive = await refreshLicence(merchant.id, await gateway());
       } catch (error) {
-        refreshFailed = true;
+        hadError = true;
         console.error(`[tick] merchant ${merchant.id} licence refresh failed:`, describeError(error));
       } finally {
         const value = now.toISOString();
@@ -51,13 +58,35 @@ async function processMerchant(
     }
   }
 
+  // A failed registration at install time would leave reminders running after orders; retry it here, never blocking capture.
+  if (!merchant.webhooksRegisteredAt && !(await registerWebhooksThrottled(merchant.id, now, gateway))) {
+    hadError = true;
+  }
+
   if (isCaptureDue(merchant.lastCaptureAt, now, serverConfig.captureIntervalMinutes)) {
     const { enabled } = await loadFlowSettings(merchant.id);
     if (licenceActive && enabled) await captureMerchantCarts(merchant.id, await gateway(), now);
   }
 
   await retryOptOutsThrottled(merchant.id, now, gateway);
-  return refreshFailed;
+  return hadError;
+}
+
+/** Retries the ikas webhook registration at most every 15 minutes. False only when an attempt was made and failed. */
+async function registerWebhooksThrottled(merchantId: string, now: Date, gateway: () => Promise<IkasGateway>): Promise<boolean> {
+  const key = `webhook-register:${merchantId}`;
+  const attempt = await prisma.jobState.findUnique({ where: { key } });
+  if (attempt && now.getTime() - new Date(attempt.value).getTime() < WEBHOOK_RETRY_MS) return true;
+  try {
+    await registerIkasWebhooks(merchantId, await gateway(), now);
+    return true;
+  } catch (error) {
+    console.error(`[tick] merchant ${merchantId} webhook registration failed:`, describeError(error));
+    return false;
+  } finally {
+    const value = now.toISOString();
+    await prisma.jobState.upsert({ where: { key }, create: { key, value }, update: { value } });
+  }
 }
 
 /** Retries unsynced opt-outs at most once per capture interval, and only creates a gateway when there is something to retry. */

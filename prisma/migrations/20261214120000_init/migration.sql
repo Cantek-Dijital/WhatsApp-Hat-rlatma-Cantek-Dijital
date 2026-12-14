@@ -49,6 +49,7 @@ CREATE TABLE "Merchant" (
     "licenceActive" BOOLEAN NOT NULL DEFAULT false,
     "licenceCheckedAt" TIMESTAMP(3),
     "lastCaptureAt" TIMESTAMP(3),
+    "webhooksRegisteredAt" TIMESTAMP(3),
     "uninstalledAt" TIMESTAMP(3),
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,

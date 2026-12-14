@@ -82,6 +82,8 @@ model Merchant {
   licenceActive    Boolean   @default(false)
   licenceCheckedAt DateTime?
   lastCaptureAt    DateTime?
+  // Set once ikas accepted our webhook registration; the tick retries while it is null.
+  webhooksRegisteredAt DateTime?
   uninstalledAt    DateTime?
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt

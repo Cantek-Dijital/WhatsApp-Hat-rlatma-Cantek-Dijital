@@ -291,12 +291,18 @@ export async function getStoredTemplates(merchantId: string): Promise<TemplateVi
   });
 }
 
-export type EnableBlockReason = 'NOT_VERIFIED' | 'WEBHOOK_NOT_VERIFIED' | 'WEBHOOK_NOT_SIGNED' | 'TEMPLATE_NOT_APPROVED';
+export type EnableBlockReason =
+  | 'NOT_VERIFIED'
+  | 'WEBHOOK_NOT_VERIFIED'
+  | 'WEBHOOK_NOT_SIGNED'
+  | 'TEMPLATE_NOT_APPROVED'
+  | 'IKAS_WEBHOOK_MISSING';
 
 export function canEnableFlow(
   view: ConnectionView,
   templates: TemplateView[],
   settings: FlowSettingsData,
+  merchant: { ikasWebhookRegistered: boolean },
 ): { ok: true } | { ok: false; reason: EnableBlockReason } {
   if (view.status !== 'VERIFIED') return { ok: false, reason: 'NOT_VERIFIED' };
   if (!view.webhookVerified) return { ok: false, reason: 'WEBHOOK_NOT_VERIFIED' };
@@ -310,5 +316,7 @@ export function canEnableFlow(
       return { ok: false, reason: 'TEMPLATE_NOT_APPROVED' };
     }
   }
+  // Without the order/created webhook a customer who already ordered would keep getting reminders.
+  if (!merchant.ikasWebhookRegistered) return { ok: false, reason: 'IKAS_WEBHOOK_MISSING' };
   return { ok: true };
 }

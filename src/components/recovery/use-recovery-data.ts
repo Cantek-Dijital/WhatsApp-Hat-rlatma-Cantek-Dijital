@@ -7,7 +7,8 @@ import type { FlowSettingsData } from '@/server/recovery/settings';
 import type { OverviewStats } from '@/server/recovery/stats';
 import type { ConnectionView, TemplateView } from '@/server/whatsapp/connection';
 
-export type FlowState = { enabled: boolean; data: FlowSettingsData };
+/** ikasWebhookRegistered: ikas accepted the order/created webhook (required before the flow can be enabled). */
+export type FlowState = { enabled: boolean; data: FlowSettingsData; ikasWebhookRegistered: boolean };
 
 export type RecoveryData = {
   status: 'loading' | 'ready' | 'error';

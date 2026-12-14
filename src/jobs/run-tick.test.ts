@@ -10,7 +10,10 @@ import { runTick, TICK_LOCK_KEY } from './run-tick';
 const NOW = new Date('2026-12-14T12:00:00Z');
 const DAY = 86_400_000;
 
-async function seedMerchant(id: string, over: { licenceActive?: boolean; licenceCheckedAt?: Date | null; lastCaptureAt?: Date | null; enabled?: boolean } = {}) {
+async function seedMerchant(
+  id: string,
+  over: { licenceActive?: boolean; licenceCheckedAt?: Date | null; lastCaptureAt?: Date | null; enabled?: boolean; webhooksRegisteredAt?: Date | null } = {},
+) {
   await prisma.merchant.create({
     data: {
       id,
@@ -19,6 +22,7 @@ async function seedMerchant(id: string, over: { licenceActive?: boolean; licence
       licenceActive: over.licenceActive ?? true,
       licenceCheckedAt: over.licenceCheckedAt === undefined ? NOW : over.licenceCheckedAt,
       lastCaptureAt: over.lastCaptureAt ?? null,
+      webhooksRegisteredAt: over.webhooksRegisteredAt === undefined ? NOW : over.webhooksRegisteredAt,
     },
   });
   await prisma.flowSettings.create({
@@ -43,6 +47,7 @@ function fakeGateway(carts: AbandonedCart[] = []) {
     listRecoveredCartIds: vi.fn(async () => []),
     getCustomer: vi.fn(async () => ({ id: 'c1', firstName: 'Ayşe', phone: '05321234567', smsSubscriptionStatus: 'SUBSCRIBED' })),
     getLicenceActive: vi.fn(async () => false),
+    saveWebhooks: vi.fn<(endpoint: string, scopes: string[]) => Promise<void>>(async () => undefined),
   };
 }
 
@@ -186,6 +191,33 @@ describe('runTick', () => {
     await runTick(later);
     expect(gw.setSmsUnsubscribed).toHaveBeenCalledTimes(2);
     expect((await prisma.optOut.findFirstOrThrow({ where: { merchantId: 'm1' } })).syncedToIkas).toBe(true);
+  });
+
+  it('registers missing ikas webhooks', async () => {
+    await seedMerchant('m1', { webhooksRegisteredAt: null });
+    const gw = fakeGateway();
+    await runTick(makeDeps({ m1: gw }));
+    expect(gw.saveWebhooks).toHaveBeenCalledWith(expect.stringContaining('/api/webhooks/ikas'), ['store/order/created', 'store/app/deleted']);
+    expect((await prisma.merchant.findUniqueOrThrow({ where: { id: 'm1' } })).webhooksRegisteredAt).toEqual(NOW);
+  });
+
+  it('keeps capturing while a failing webhook registration is retried at most every 15 minutes', async () => {
+    await seedMerchant('m1', { webhooksRegisteredAt: null });
+    const gw = fakeGateway([cart('chk1')]);
+    gw.saveWebhooks.mockRejectedValue(new Error('ikas down'));
+    const at = (ms: number) => ({ ...makeDeps({ m1: gw }), now: () => new Date(NOW.getTime() + ms) });
+
+    expect((await runTick(at(0))).captureErrors).toBe(1);
+    expect(await prisma.recoveryCart.count({ where: { merchantId: 'm1', status: 'TRACKING' } })).toBe(1);
+    const calls = gw.saveWebhooks.mock.calls.length;
+
+    await runTick(at(5 * 60_000));
+    expect(gw.saveWebhooks.mock.calls.length).toBe(calls);
+
+    gw.saveWebhooks.mockResolvedValue(undefined);
+    await runTick(at(15 * 60_000));
+    expect(gw.saveWebhooks.mock.calls.length).toBeGreaterThan(calls);
+    expect((await prisma.merchant.findUniqueOrThrow({ where: { id: 'm1' } })).webhooksRegisteredAt).not.toBeNull();
   });
 
   it('runs retention once per day', async () => {

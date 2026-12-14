@@ -3,7 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { serverConfig } from '@/server/config';
 import type { IkasGateway } from '@/server/ikas/gateway';
 import { resetDb } from '../../../test/reset-db';
-import { onMerchantAuthorized, refreshLicence } from './onboarding';
+import { IKAS_WEBHOOK_SCOPES, onMerchantAuthorized, refreshLicence, registerIkasWebhooks } from './onboarding';
 
 function fakeGateway(overrides: Partial<IkasGateway> = {}): IkasGateway {
   return {
@@ -38,7 +38,11 @@ describe('onMerchantAuthorized', () => {
       uninstalledAt: null,
     });
     expect(rows[0].licenceCheckedAt).not.toBeNull();
-    expect(gw.saveWebhooks).toHaveBeenCalledWith(`${serverConfig.deployUrl}/api/webhooks/ikas`, ['store/order/created']);
+    expect(gw.saveWebhooks).toHaveBeenCalledWith(`${serverConfig.deployUrl}/api/webhooks/ikas`, [
+      'store/order/created',
+      'store/app/deleted',
+    ]);
+    expect(rows[0].webhooksRegisteredAt).not.toBeNull();
   });
 
   it('clears uninstalledAt on reinstall', async () => {
@@ -55,6 +59,45 @@ describe('onMerchantAuthorized', () => {
     await onMerchantAuthorized({ merchantId: 'm1', authorizedAppId: 'a1', storeName: 's' }, gw);
     const row = await prisma.merchant.findUniqueOrThrow({ where: { id: 'm1' } });
     expect(row.licenceActive).toBe(true);
+    expect(row.webhooksRegisteredAt).toBeNull();
+    spy.mockRestore();
+  });
+});
+
+describe('registerIkasWebhooks', () => {
+  const endpoint = `${serverConfig.deployUrl}/api/webhooks/ikas`;
+  beforeEach(async () => {
+    await prisma.merchant.create({ data: { id: 'm1', authorizedAppId: 'a1', storeName: 's' } });
+  });
+
+  it('registers order/created and app/deleted and records the time', async () => {
+    const gw = fakeGateway();
+    const now = new Date('2026-12-14T12:00:00Z');
+    expect(await registerIkasWebhooks('m1', gw, now)).toBe(true);
+    expect(IKAS_WEBHOOK_SCOPES).toEqual(['store/order/created', 'store/app/deleted']);
+    expect(gw.saveWebhooks).toHaveBeenCalledTimes(1);
+    expect(gw.saveWebhooks).toHaveBeenCalledWith(endpoint, ['store/order/created', 'store/app/deleted']);
+    expect((await prisma.merchant.findUniqueOrThrow({ where: { id: 'm1' } })).webhooksRegisteredAt).toEqual(now);
+  });
+
+  it('falls back to order/created only when the full set is rejected, and logs it', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const saveWebhooks = vi.fn(async (_endpoint: string, scopes: string[]) => {
+      if (scopes.length > 1) throw new Error('scope not allowed');
+    });
+    const gw = fakeGateway({ saveWebhooks });
+    expect(await registerIkasWebhooks('m1', gw, new Date())).toBe(true);
+    expect(saveWebhooks).toHaveBeenNthCalledWith(2, endpoint, ['store/order/created']);
+    expect(spy).toHaveBeenCalled();
+    expect((await prisma.merchant.findUniqueOrThrow({ where: { id: 'm1' } })).webhooksRegisteredAt).not.toBeNull();
+    spy.mockRestore();
+  });
+
+  it('throws and leaves webhooksRegisteredAt empty when both attempts fail', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const gw = fakeGateway({ saveWebhooks: vi.fn(async () => { throw new Error('ikas down'); }) });
+    await expect(registerIkasWebhooks('m1', gw, new Date())).rejects.toThrow('ikas down');
+    expect((await prisma.merchant.findUniqueOrThrow({ where: { id: 'm1' } })).webhooksRegisteredAt).toBeNull();
     spy.mockRestore();
   });
 });

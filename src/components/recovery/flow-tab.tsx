@@ -93,8 +93,8 @@ export function FlowTab({ token, flow, templates, draft, onDraftChange, onSaved 
   async function save(enabled: boolean, data: FlowSettingsData, successMessage: string): Promise<boolean> {
     setBlockReason(null);
     try {
-      await ApiRequests.recovery.saveSettings(token, { enabled, data });
-      onSaved({ enabled, data });
+      const res = await ApiRequests.recovery.saveSettings(token, { enabled, data });
+      onSaved({ enabled, data, ikasWebhookRegistered: res.data?.data?.ikasWebhookRegistered ?? flow.ikasWebhookRegistered });
       toast.success(successMessage);
       return true;
     } catch (error) {
