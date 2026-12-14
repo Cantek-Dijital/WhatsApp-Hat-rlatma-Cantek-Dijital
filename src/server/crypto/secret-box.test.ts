@@ -29,4 +29,43 @@ describe('secret-box', () => {
   it('rejects malformed payloads', () => {
     expect(() => decryptSecret('garbage', key())).toThrow();
   });
+
+  it('round-trips non-ASCII text', () => {
+    const k = key();
+    expect(decryptSecret(encryptSecret('Çağrı şifre İ', k), k)).toBe('Çağrı şifre İ');
+  });
+
+  const tamper = (payload: string, index: number): string => {
+    const parts = payload.split(':');
+    const buf = Buffer.from(parts[index], 'base64');
+    buf[0] ^= 0xff;
+    parts[index] = buf.toString('base64');
+    return parts.join(':');
+  };
+
+  it('throws when the ciphertext is tampered', () => {
+    const k = key();
+    expect(() => decryptSecret(tamper(encryptSecret('secret', k), 3), k)).toThrow();
+  });
+
+  it('throws when the tag is tampered', () => {
+    const k = key();
+    expect(() => decryptSecret(tamper(encryptSecret('secret', k), 2), k)).toThrow();
+  });
+
+  it('throws on wrong version prefix or part count', () => {
+    const k = key();
+    const payload = encryptSecret('secret', k);
+    expect(() => decryptSecret(payload.replace(/^v1/, 'v2'), k)).toThrow();
+    expect(() => decryptSecret(payload + ':extra', k)).toThrow();
+    expect(() => decryptSecret(payload.split(':').slice(0, 3).join(':'), k)).toThrow();
+  });
+
+  it('throws on wrong iv or tag length', () => {
+    const k = key();
+    const [v, iv, tag, data] = encryptSecret('secret', k).split(':');
+    const short = Buffer.alloc(8).toString('base64');
+    expect(() => decryptSecret([v, short, tag, data].join(':'), k)).toThrow(/Invalid encrypted payload/);
+    expect(() => decryptSecret([v, iv, short, data].join(':'), k)).toThrow(/Invalid encrypted payload/);
+  });
 });
