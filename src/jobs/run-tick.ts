@@ -11,6 +11,7 @@ import type { IkasGateway } from '@/server/ikas/gateway';
 
 export const TICK_LOCK_KEY = 727001;
 const LICENCE_MAX_AGE_MS = 6 * 3_600_000;
+const LICENCE_RETRY_MS = 3_600_000;
 const RETENTION_KEY = 'retention:lastRun';
 
 export type TickDeps = SendDeps & { now(): Date };
@@ -30,7 +31,16 @@ async function processMerchant(
 
   let licenceActive = merchant.licenceActive;
   if (!merchant.licenceCheckedAt || now.getTime() - merchant.licenceCheckedAt.getTime() > LICENCE_MAX_AGE_MS) {
-    licenceActive = await refreshLicence(merchant.id, await gateway());
+    // A failing refresh leaves licenceCheckedAt stale, so attempts get their own timestamp: at most one per hour.
+    const key = `licence-refresh:${merchant.id}`;
+    const attempt = await prisma.jobState.findUnique({ where: { key } });
+    if (attempt && now.getTime() - new Date(attempt.value).getTime() < LICENCE_RETRY_MS) return;
+    try {
+      licenceActive = await refreshLicence(merchant.id, await gateway());
+    } finally {
+      const value = now.toISOString();
+      await prisma.jobState.upsert({ where: { key }, create: { key, value }, update: { value } });
+    }
   }
 
   if (isCaptureDue(merchant.lastCaptureAt, now, serverConfig.captureIntervalMinutes)) {

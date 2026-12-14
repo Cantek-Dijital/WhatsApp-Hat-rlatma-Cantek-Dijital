@@ -124,6 +124,22 @@ describe('runTick', () => {
     expect((await prisma.merchant.findUniqueOrThrow({ where: { id: 'm1' } })).licenceActive).toBe(false);
   });
 
+  it('retries a failing licence refresh at most once per hour', async () => {
+    await seedMerchant('m1', { licenceCheckedAt: new Date(NOW.getTime() - 7 * 3_600_000) });
+    const gatewayFor = vi.fn(async () => {
+      throw new Error('token revoked');
+    });
+    const at = (ms: number) => ({ ...makeDeps({}), gatewayFor, now: () => new Date(NOW.getTime() + ms) });
+
+    expect((await runTick(at(0))).captureErrors).toBe(1);
+    expect((await runTick(at(60_000))).captureErrors).toBe(0);
+    await runTick(at(5 * 60_000));
+    expect(gatewayFor).toHaveBeenCalledTimes(1);
+
+    await runTick(at(61 * 60_000));
+    expect(gatewayFor).toHaveBeenCalledTimes(2);
+  });
+
   it('does not touch ikas for a merchant whose capture is not due and licence is fresh', async () => {
     await seedMerchant('m1', { lastCaptureAt: new Date(NOW.getTime() - 60_000) });
     const gw = fakeGateway([cart('chk1')]);
@@ -132,8 +148,8 @@ describe('runTick', () => {
   });
 
   it('never creates a gateway for an inactive merchant without unsynced opt-outs', async () => {
-    await seedMerchant('inactive', { licenceActive: false });
-    await seedMerchant('disabled', { enabled: false });
+    await seedMerchant('inactive', { licenceActive: false, licenceCheckedAt: NOW });
+    await seedMerchant('disabled', { enabled: false, licenceCheckedAt: NOW });
     await prisma.optOut.create({ data: { merchantId: 'disabled', phone: '+905321234567', source: 'TEXT', syncedToIkas: true } });
     const gatewayFor = vi.fn(async () => fakeGateway() as unknown as IkasGateway);
 

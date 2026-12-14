@@ -1,6 +1,6 @@
 # Render Blueprint. Derleme/çalışma araçları (prisma, tsx, typescript, dotenv) devDependencies'tedir;
 # NODE_ENV=production iken atlanmasın diye kurulum `--prod=false` ile yapılır ve start komutları aynı dizinden çalışır.
-# Render Blueprint. Sır değerleri burada yok: `sync: false` alanlarını Render panelinde elle girin.
+# Sır değerleri burada yok: `sync: false` alanlarını Render panelinde elle girin.
 services:
   - type: web
     name: whatsapp-sepet-hatirlatma
