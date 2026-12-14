@@ -1,0 +1,75 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import { ApiRequests } from '@/lib/api-requests';
+import type { FlowSettingsData } from '@/server/recovery/settings';
+import type { OverviewStats } from '@/server/recovery/stats';
+import type { ConnectionView, TemplateView } from '@/server/whatsapp/connection';
+
+export type FlowState = { enabled: boolean; data: FlowSettingsData };
+
+export type RecoveryData = {
+  status: 'loading' | 'ready' | 'error';
+  flow: FlowState | null;
+  connection: ConnectionView | null;
+  templates: TemplateView[];
+  overview: OverviewStats | null;
+  overviewFailed: boolean;
+};
+
+const INITIAL: RecoveryData = {
+  status: 'loading',
+  flow: null,
+  connection: null,
+  templates: [],
+  overview: null,
+  overviewFailed: false,
+};
+
+async function fetchAll(token: string): Promise<RecoveryData> {
+  const [flow, connection, templates, overview] = await Promise.allSettled([
+    ApiRequests.recovery.getSettings(token),
+    ApiRequests.recovery.getWhatsApp(token),
+    ApiRequests.recovery.getTemplates(token),
+    ApiRequests.recovery.getOverview(token),
+  ]);
+
+  const flowData = flow.status === 'fulfilled' ? flow.value.data?.data : undefined;
+  const connectionData = connection.status === 'fulfilled' ? connection.value.data?.data : undefined;
+  if (!flowData || !connectionData) return { ...INITIAL, status: 'error' };
+
+  const overviewData = overview.status === 'fulfilled' ? overview.value.data?.data : undefined;
+  return {
+    status: 'ready',
+    flow: flowData,
+    connection: connectionData,
+    templates: templates.status === 'fulfilled' ? (templates.value.data?.data ?? []) : [],
+    overview: overviewData ?? null,
+    overviewFailed: !overviewData,
+  };
+}
+
+/** Loads everything the four tabs need. Settings and connection are required; the overview may fail on its own. */
+export function useRecoveryData(token: string) {
+  const [data, setData] = useState<RecoveryData>(INITIAL);
+
+  // State is set only from the promise callback (react-hooks/set-state-in-effect).
+  useEffect(() => {
+    let cancelled = false;
+    fetchAll(token).then((next) => {
+      if (!cancelled) setData(next);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
+
+  const reload = useCallback(() => {
+    setData(INITIAL);
+    void fetchAll(token).then(setData);
+  }, [token]);
+
+  const patch = useCallback((next: Partial<RecoveryData>) => setData((prev) => ({ ...prev, ...next })), []);
+
+  return { data, reload, patch };
+}

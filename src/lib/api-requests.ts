@@ -3,6 +3,7 @@ import { GetMerchantApiResponse } from '../app/api/ikas/get-merchant/route';
 import { GetMerchantLicenceApiResponse } from '../app/api/ikas/get-merchant-licence/route';
 import type { ConnectionView, TemplateView } from '../server/whatsapp/connection';
 import type { FlowSettingsData } from '../server/recovery/settings';
+import type { HistoryRow, OverviewStats } from '../server/recovery/stats';
 import { ApiResponseType } from '../globals/constants';
 
 export async function makePostRequest<T>({ url, data, token }: { url: string; data?: unknown; token?: string }) {
@@ -63,5 +64,8 @@ export const ApiRequests = {
       }),
     getTemplates: (token: string) => makeGetRequest<TemplateView[]>({ url: '/api/ikas/recovery/templates', token }),
     submitTemplates: (token: string) => makePostRequest<TemplateView[]>({ url: '/api/ikas/recovery/templates', token }),
+    getOverview: (token: string) => makeGetRequest<OverviewStats>({ url: '/api/ikas/recovery/overview', token }),
+    getHistory: (token: string, page: number) =>
+      makeGetRequest<{ rows: HistoryRow[]; hasNext: boolean }>({ url: '/api/ikas/recovery/history', data: { page }, token }),
   },
 };

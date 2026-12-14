@@ -6,8 +6,9 @@ import { TokenHelpers } from '@/helpers/token-helpers';
 import { ApiRequests } from '@/lib/api-requests';
 import { MerchantAppSubscription } from '@/types/subscription';
 import { AppBridgeHelper } from '@ikas/app-helpers';
-import HomePage from '../../components/home-page';
 import Loading from '@/components/Loading';
+import { EmptyState } from '@/components/ikas/empty-state';
+import { RecoveryPanel } from '@/components/recovery/recovery-panel';
 
 function findActiveAppSubscription(
   subscriptions: MerchantAppSubscription[] | null | undefined
@@ -19,24 +20,7 @@ function findActiveAppSubscription(
 export default function DashboardPage() {
   const router = useRouter();
   const [token, setToken] = useState<string | null>(null);
-  const [storeName, setStoreName] = useState('');
-  const [activeSubscription, setActiveSubscription] =
-    useState<MerchantAppSubscription | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-
-  /**
-   * Fetches and sets the store name using the provided token.
-   */
-  const fetchStoreName = useCallback(async (currentToken: string) => {
-    try {
-      const res = await ApiRequests.ikas.getMerchant(currentToken);
-      if (res.status === 200 && res.data?.data?.merchantInfo?.storeName) {
-        setStoreName(res.data.data.merchantInfo.storeName);
-      }
-    } catch (error) {
-      console.error('Error fetching store name:', error);
-    }
-  }, []);
 
   /**
    * Checks subscription status via the merchant licence and redirects if none is active.
@@ -46,14 +30,11 @@ export default function DashboardPage() {
       try {
         const res = await ApiRequests.ikas.getMerchantLicence(currentToken);
         if (res.status === 200 && res.data?.data?.licence) {
-          const subscription = findActiveAppSubscription(
-            res.data.data.licence.appSubscriptions
-          );
+          const subscription = findActiveAppSubscription(res.data.data.licence.appSubscriptions);
           if (!subscription) {
             router.push('/subscription');
             return false;
           }
-          setActiveSubscription(subscription);
           return true;
         }
       } catch (error) {
@@ -75,13 +56,8 @@ export default function DashboardPage() {
     TokenHelpers.getTokenForIframeApp()
       .then(async (fetchedToken) => {
         if (cancelled) return;
-        setToken(fetchedToken || null);
-
-        if (fetchedToken) {
-          const hasSubscription = await checkSubscription(fetchedToken);
-          if (hasSubscription) {
-            await fetchStoreName(fetchedToken);
-          }
+        if (fetchedToken && (await checkSubscription(fetchedToken))) {
+          if (!cancelled) setToken(fetchedToken);
         }
       })
       .catch((error) => console.error('Error initializing dashboard:', error))
@@ -92,11 +68,24 @@ export default function DashboardPage() {
     return () => {
       cancelled = true;
     };
-  }, [fetchStoreName, checkSubscription]);
+  }, [checkSubscription]);
 
   if (isLoading) {
     return <Loading />;
   }
 
-  return <HomePage token={token} storeName={storeName} activeSubscription={activeSubscription} />;
+  if (!token) {
+    return (
+      <div className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6">
+        <EmptyState
+          status="danger"
+          title="Oturum doğrulanamadı"
+          description="Panel yüklenemedi. Uygulamayı ikas yönetim panelinden açtığınızdan emin olup sayfayı yenileyin."
+          onRetry={() => window.location.reload()}
+        />
+      </div>
+    );
+  }
+
+  return <RecoveryPanel token={token} />;
 }
