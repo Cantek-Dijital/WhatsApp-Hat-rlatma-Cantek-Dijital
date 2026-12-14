@@ -7,6 +7,7 @@ import {
   CustomerEmailSubscriptionStatusesEnum,
 } from '@/lib/ikas-client/generated/graphql';
 import type { APIResult } from '@ikas/admin-api-client';
+import type { ikasAdminGraphQLAPIClient } from '@/lib/ikas-client/generated/graphql';
 import type { CustomerSnapshot } from '../recovery/eligibility';
 import { mapCheckoutToAbandonedCart, mapCustomerToSnapshot, type AbandonedCart } from './mappers';
 
@@ -23,8 +24,15 @@ export interface IkasGateway {
   /** updateCustomer smsSubscriptionStatus NOT_SUBSCRIBED. */
   setSmsUnsubscribed(customerId: string): Promise<void>;
   /** Returns the campaign id. */
-  createDiscountCampaign(args: { title: string; type: 'RATIO' | 'FIXED_AMOUNT'; value: number; minCartTotal: number | null }): Promise<string>;
-  addCustomerCoupon(args: { campaignId: string; code: string; customerId: string; validUntil: Date }): Promise<void>;
+  createDiscountCampaign(args: {
+    title: string;
+    type: 'RATIO' | 'FIXED_AMOUNT';
+    value: number;
+    minCartTotal: number | null;
+    validityHours: number;
+  }): Promise<string>;
+  /** ikas has no per-coupon expiry; validity is set on the campaign (see couponValidityPeriodFromHours). */
+  addCustomerCoupon(args: { campaignId: string; code: string; customerId: string }): Promise<void>;
   /** Default storefront domain as "https://domain", or null. */
   getStorefrontUrl(): Promise<string | null>;
   saveWebhooks(endpoint: string, scopes: string[]): Promise<void>;
@@ -33,6 +41,20 @@ export interface IkasGateway {
 }
 
 const ID_FILTER_CHUNK = 50;
+
+/** The subset of the generated client the gateway uses; lets tests pass a fake. */
+export type IkasClientLike = {
+  queries: Pick<
+    ikasAdminGraphQLAPIClient<unknown>['queries'],
+    'listAbandonedCheckouts' | 'listCustomer' | 'listStorefront' | 'getMerchantLicence'
+  >;
+  mutations: Pick<ikasAdminGraphQLAPIClient<unknown>['mutations'], 'updateCustomer' | 'createCampaign' | 'addCouponsToCampaign' | 'saveWebhooks'>;
+};
+
+/** UNVERIFIED: unit of couponValidityPeriod assumed to be days — verify on a test store. */
+export function couponValidityPeriodFromHours(hours: number): number {
+  return hours / 24;
+}
 
 /** Unwraps an ikas API result; never includes tokens in the message. */
 function unwrap<T>(result: APIResult<Partial<T>>, operation: string): Partial<T> {
@@ -46,8 +68,10 @@ function unwrap<T>(result: APIResult<Partial<T>>, operation: string): Partial<T>
 export async function createIkasGateway(authorizedAppId: string): Promise<IkasGateway> {
   const token = await AuthTokenManager.get(authorizedAppId);
   if (!token) throw new IkasGatewayError('ikas token not found for this store');
-  const ikas = getIkas(token);
+  return createIkasGatewayFromClient(getIkas(token));
+}
 
+export function createIkasGatewayFromClient(ikas: IkasClientLike): IkasGateway {
   return {
     async listAbandonedCarts({ since, page, limit }) {
       const data = unwrap(
@@ -96,7 +120,7 @@ export async function createIkasGateway(authorizedAppId: string): Promise<IkasGa
       );
     },
 
-    async createDiscountCampaign({ title, type, value, minCartTotal }) {
+    async createDiscountCampaign({ title, type, value, minCartTotal, validityHours }) {
       const data = unwrap(
         await ikas.mutations.createCampaign({
           input: {
@@ -106,7 +130,8 @@ export async function createIkasGateway(authorizedAppId: string): Promise<IkasGa
             hasCoupon: true,
             usageLimitPerCustomer: 1,
             canCombineWithOtherCampaigns: false,
-            onlyUseCustomer: true,
+            couponValidityPeriod: couponValidityPeriodFromHours(validityHours),
+            // UNVERIFIED: assumes amount is the percentage for RATIO campaigns
             fixedDiscount: {
               amount: value,
               ...(minCartTotal !== null ? { isApplyByCartAmount: true, priceRange: { min: minCartTotal } } : {}),
@@ -119,8 +144,6 @@ export async function createIkasGateway(authorizedAppId: string): Promise<IkasGa
       return data.id;
     },
 
-    // ikas coupons carry no per-coupon expiry input (AddCouponsToCampaignNewCouponInput has none),
-    // so validUntil cannot be forwarded; validity is a campaign-level concern.
     async addCustomerCoupon({ campaignId, code, customerId }) {
       unwrap(
         await ikas.mutations.addCouponsToCampaign({
