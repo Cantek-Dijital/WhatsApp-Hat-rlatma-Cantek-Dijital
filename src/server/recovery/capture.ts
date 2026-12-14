@@ -91,13 +91,24 @@ export async function captureMerchantCarts(merchantId: string, gw: IkasGateway, 
       continue;
     }
 
-    await prisma.$transaction(async (tx) => {
+    const isTracked = await prisma.$transaction(async (tx) => {
       const previous = await tx.recoveryCart.findMany({
         where: { merchantId, customerId: cart.customerId, status: 'TRACKING' },
       });
+      const older = previous.filter((c) => c.lastActivityDate.getTime() <= cart.lastActivityDate.getTime());
+      if (older.length < previous.length) {
+        // A newer cart of this customer is already tracked: keep it, store this one without messages.
+        await tx.recoveryCart.create({ data: { ...base, status: 'SUPERSEDED' } });
+        return false;
+      }
       let stepsSent = 0;
-      for (const old of previous) {
+      for (const old of older) {
         stepsSent = Math.max(stepsSent, old.stepsSent);
+        const handled = await tx.scheduledMessage.aggregate({
+          where: { recoveryCartId: old.id, status: { in: ['SENT', 'SENDING', 'DELIVERED', 'READ'] } },
+          _max: { stepIndex: true },
+        });
+        if (handled._max.stepIndex !== null) stepsSent = Math.max(stepsSent, handled._max.stepIndex + 1);
         await tx.scheduledMessage.updateMany({
           where: { recoveryCartId: old.id, status: 'PENDING' },
           data: { status: 'CANCELLED' },
@@ -125,8 +136,10 @@ export async function captureMerchantCarts(merchantId: string, gw: IkasGateway, 
           sendAt: computeStepSendAt(cart.lastActivityDate, step, settings.quietHours, timeZone),
         }));
       if (rows.length > 0) await tx.scheduledMessage.createMany({ data: rows });
+      return true;
     });
-    result.tracked++;
+    if (isTracked) result.tracked++;
+    else result.skipped++;
   }
 
   result.cancelledRecovered = await markRecovered(merchantId, gw, seen, now);
