@@ -24,6 +24,7 @@ const SECRET = 'app-secret-value-xyz';
 function fakeMeta(overrides: Partial<MetaClient> = {}): MetaClient {
   return {
     getPhoneNumber: vi.fn(async () => ({ displayPhoneNumber: '+90 532 000 00 00', verifiedName: 'Mağaza', qualityRating: 'GREEN' })),
+    subscribeApp: vi.fn(async () => undefined),
     sendTemplate: vi.fn(),
     sendText: vi.fn(),
     createTemplate: vi.fn(async () => ({ id: 'T1', status: 'PENDING' })),
@@ -131,6 +132,25 @@ describe('verifyConnection', () => {
     await saveConnection('m1', input);
     const v = await verifyConnection('m1', fakeMeta());
     expect(v).toMatchObject({ status: 'VERIFIED', displayName: 'Mağaza', qualityRating: 'GREEN', lastError: null });
+  });
+
+  it('subscribes the app to the WABA webhooks on verification', async () => {
+    await saveConnection('m1', input);
+    const meta = fakeMeta();
+    await verifyConnection('m1', meta);
+    expect(meta.subscribeApp).toHaveBeenCalledTimes(1);
+  });
+
+  it('marks ERROR when the webhook subscription is refused', async () => {
+    await saveConnection('m1', input);
+    const meta = fakeMeta({
+      subscribeApp: vi.fn(async () => {
+        throw new MetaApiError('Meta API error: missing permission', { code: 200, httpStatus: 403 });
+      }),
+    });
+    const v = await verifyConnection('m1', meta);
+    expect(v.status).toBe('ERROR');
+    expect(v.lastError).toContain('missing permission');
   });
 });
 

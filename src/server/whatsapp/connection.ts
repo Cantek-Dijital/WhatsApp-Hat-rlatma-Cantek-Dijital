@@ -150,6 +150,7 @@ export async function verifyConnection(merchantId: string, client?: MetaClient):
 
   try {
     const info = await meta.getPhoneNumber();
+    await meta.subscribeApp();
     const updated = await prisma.whatsAppConnection.update({
       where: { merchantId },
       data: {

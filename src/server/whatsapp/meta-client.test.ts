@@ -65,6 +65,21 @@ describe('sendTemplate', () => {
   });
 });
 
+describe('subscribeApp', () => {
+  it('posts to the WABA subscribed_apps edge', async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse(200, { success: true }));
+    await makeClient(fetchImpl as unknown as typeof fetch).subscribeApp();
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('https://graph.facebook.com/v23.0/WABA1/subscribed_apps');
+    expect(init.method).toBe('POST');
+  });
+
+  it('throws when Meta does not confirm the subscription', async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse(200, { success: false }));
+    await expect(makeClient(fetchImpl as unknown as typeof fetch).subscribeApp()).rejects.toBeInstanceOf(MetaApiError);
+  });
+});
+
 describe('appsecret_proof', () => {
   const APP_SECRET = 'app-secret-value';
   const PROOF = createHmac('sha256', APP_SECRET).update(TOKEN).digest('hex');

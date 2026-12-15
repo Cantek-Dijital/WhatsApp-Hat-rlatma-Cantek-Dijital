@@ -29,6 +29,8 @@ export class MetaApiError extends Error {
 
 export interface MetaClient {
   getPhoneNumber(): Promise<{ displayPhoneNumber: string; verifiedName: string; qualityRating: string | null }>;
+  /** Subscribes this app to the WABA's webhooks; without it Meta sends no message/status notifications. */
+  subscribeApp(): Promise<void>;
   sendTemplate(args: {
     to: string;
     name: string;
@@ -124,6 +126,16 @@ export function createMetaClient(args: {
         verifiedName: String(p.verified_name ?? ''),
         qualityRating: typeof p.quality_rating === 'string' ? p.quality_rating : null,
       };
+    },
+
+    async subscribeApp() {
+      const p = await request('POST', `/${wabaId}/subscribed_apps`);
+      if (p.success !== true) {
+        throw new MetaApiError('Meta API error: app could not be subscribed to the WhatsApp account', {
+          code: null,
+          httpStatus: null,
+        });
+      }
     },
 
     async sendTemplate({ to, name, language, bodyParams, optOutPayload }) {
