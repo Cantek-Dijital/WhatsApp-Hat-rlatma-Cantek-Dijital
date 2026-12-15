@@ -1,6 +1,13 @@
-import { JwtPayload, sign, verify } from 'jsonwebtoken';
+import { decode, JwtPayload, sign, verify } from 'jsonwebtoken';
 import { v4 as uuidv4 } from 'uuid';
 import { describeSecret } from './secret-diagnostics';
+
+/** Non-secret facts about a JWT (algorithm, issuer, audience) for diagnosing signature failures. */
+function describeToken(token: string): { alg?: string; iss?: string; aud?: unknown } {
+  const decoded = decode(token, { complete: true });
+  if (!decoded || typeof decoded.payload === 'string') return {};
+  return { alg: decoded.header.alg, iss: decoded.payload.iss, aud: decoded.payload.aud };
+}
 
 /**
  * JWT helper methods
@@ -20,6 +27,8 @@ export class JwtHelpers {
         e instanceof Error ? e.message : 'unknown error',
         'CLIENT_SECRET shape:',
         JSON.stringify(describeSecret(process.env.CLIENT_SECRET)),
+        'token header/issuer:',
+        JSON.stringify(describeToken(token)),
       );
       return;
     }
