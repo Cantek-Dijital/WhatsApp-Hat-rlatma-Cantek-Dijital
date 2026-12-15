@@ -84,6 +84,8 @@ export function WhatsAppTab({ token, form, onFormChange, connection, templates, 
   const { phoneNumberId, wabaId, accessToken, appSecret, testPhone } = form;
   const set = (patch: Partial<WhatsAppForm>) => onFormChange({ ...form, ...patch });
   const [busy, setBusy] = useState<null | 'save' | 'verify' | 'test' | 'submit' | 'refresh' | 'status'>(null);
+  // Verification is what moves a saved connection out of NOT_CONNECTED, so it must be allowed once credentials exist.
+  const credentialsSaved = Boolean(connection.phoneNumberId && connection.wabaId && connection.accessTokenLast4);
 
   async function run<T>(kind: NonNullable<typeof busy>, task: () => Promise<T>, failure: string): Promise<T | undefined> {
     setBusy(kind);
@@ -222,7 +224,7 @@ export function WhatsAppTab({ token, form, onFormChange, connection, templates, 
                 {verified && connection.displayName && <span className="text-muted-foreground">{connection.displayName}</span>}
               </div>
               <div className="flex gap-2">
-                <Button variant="outline" disabled={busy !== null || connection.status === 'NOT_CONNECTED'} onClick={() => void handleVerify()}>
+                <Button variant="outline" disabled={busy !== null || !credentialsSaved} onClick={() => void handleVerify()}>
                   Bağlantıyı doğrula
                 </Button>
                 <Button disabled={busy !== null || !canSave} onClick={() => void handleSave()}>
