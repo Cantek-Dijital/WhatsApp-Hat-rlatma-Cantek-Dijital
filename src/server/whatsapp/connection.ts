@@ -137,13 +137,15 @@ export async function verifyConnection(merchantId: string, client?: MetaClient):
       return getConnectionView(merchantId);
     }
     let accessToken: string;
+    let appSecret: string | null;
     try {
       accessToken = decryptSecret(row.accessTokenEnc);
+      appSecret = row.appSecretEnc ? decryptSecret(row.appSecretEnc) : null;
     } catch {
       await markConnectionError(merchantId, DECRYPT_FAILED);
       return getConnectionView(merchantId);
     }
-    meta = createMetaClient({ phoneNumberId: row.phoneNumberId, wabaId: row.wabaId, accessToken });
+    meta = createMetaClient({ phoneNumberId: row.phoneNumberId, wabaId: row.wabaId, accessToken, appSecret });
   }
 
   try {
@@ -177,13 +179,15 @@ export async function getMetaClientForMerchant(merchantId: string): Promise<Meta
   const row = await prisma.whatsAppConnection.findUnique({ where: { merchantId } });
   if (!row || row.status !== 'VERIFIED' || !row.phoneNumberId || !row.wabaId || !row.accessTokenEnc) return null;
   let accessToken: string;
+  let appSecret: string | null;
   try {
     accessToken = decryptSecret(row.accessTokenEnc);
+    appSecret = row.appSecretEnc ? decryptSecret(row.appSecretEnc) : null;
   } catch {
     await markConnectionError(merchantId, DECRYPT_FAILED);
     return null;
   }
-  return createMetaClient({ phoneNumberId: row.phoneNumberId, wabaId: row.wabaId, accessToken });
+  return createMetaClient({ phoneNumberId: row.phoneNumberId, wabaId: row.wabaId, accessToken, appSecret });
 }
 
 /** Records the first Meta POST whose signature verified; later calls are no-ops. */

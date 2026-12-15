@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { createMetaClient, MetaApiError } from './meta-client';
 import { APP_TEMPLATES } from './templates';
@@ -61,6 +62,49 @@ describe('sendTemplate', () => {
     });
     await client.sendText({ to: '+90', body: 'hi' });
     expect((fetchImpl.mock.calls[0] as unknown as [string])[0]).toBe('https://graph.facebook.com/v25.0/PN1/messages');
+  });
+});
+
+describe('appsecret_proof', () => {
+  const APP_SECRET = 'app-secret-value';
+  const PROOF = createHmac('sha256', APP_SECRET).update(TOKEN).digest('hex');
+
+  function clientWithSecret(fetchImpl: typeof fetch, appSecret: string | null) {
+    return createMetaClient({ phoneNumberId: 'PN1', wabaId: 'WABA1', accessToken: TOKEN, appSecret, fetchImpl });
+  }
+
+  it('adds the HMAC-SHA256 proof of the token to every call when an app secret is set', async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse(200, { display_phone_number: '+90', verified_name: 'M' }));
+    await clientWithSecret(fetchImpl as unknown as typeof fetch, APP_SECRET).getPhoneNumber();
+    const url = new URL((fetchImpl.mock.calls[0] as unknown as [string])[0]);
+    expect(url.pathname).toBe('/v23.0/PN1');
+    expect(url.searchParams.get('fields')).toBe('display_phone_number,verified_name,quality_rating');
+    expect(url.searchParams.get('appsecret_proof')).toBe(PROOF);
+  });
+
+  it('adds the proof to POST calls and keeps it single on paging urls', async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, { messages: [{ id: 'w' }] }))
+      .mockResolvedValueOnce(
+        jsonResponse(200, {
+          data: [],
+          paging: { next: `https://graph.facebook.com/v23.0/WABA1/message_templates?after=x&appsecret_proof=${PROOF}` },
+        }),
+      )
+      .mockResolvedValueOnce(jsonResponse(200, { data: [] }));
+    const client = clientWithSecret(fetchImpl as unknown as typeof fetch, APP_SECRET);
+    await client.sendText({ to: '+90', body: 'hi' });
+    await client.listTemplates(['x']);
+    const urls = fetchImpl.mock.calls.map((c) => new URL(c[0] as string));
+    expect(urls[0].searchParams.get('appsecret_proof')).toBe(PROOF);
+    expect(urls[2].searchParams.getAll('appsecret_proof')).toEqual([PROOF]);
+  });
+
+  it('sends no proof without an app secret', async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse(200, { messages: [{ id: 'w' }] }));
+    await clientWithSecret(fetchImpl as unknown as typeof fetch, null).sendText({ to: '+90', body: 'hi' });
+    expect((fetchImpl.mock.calls[0] as unknown as [string])[0]).toBe('https://graph.facebook.com/v23.0/PN1/messages');
   });
 });
 

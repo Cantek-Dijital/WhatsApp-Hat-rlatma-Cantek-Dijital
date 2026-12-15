@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { serverConfig } from '../config';
 import type { AppTemplateDefinition } from './templates';
 
@@ -52,19 +53,31 @@ export function createMetaClient(args: {
   phoneNumberId: string;
   wabaId: string;
   accessToken: string;
+  /** When set, every call carries appsecret_proof (required by apps with "Require App Secret" on). */
+  appSecret?: string | null;
   version?: string;
   fetchImpl?: typeof fetch;
 }): MetaClient {
   const { phoneNumberId, wabaId, accessToken } = args;
   const base = `https://graph.facebook.com/${args.version ?? serverConfig.metaGraphApiVersion}`;
   const doFetch = args.fetchImpl ?? fetch;
+  const appSecretProof = args.appSecret
+    ? createHmac('sha256', args.appSecret).update(accessToken).digest('hex')
+    : null;
 
   const scrub = (text: string) => (accessToken ? text.split(accessToken).join('[redacted]') : text);
+
+  function withProof(url: string): string {
+    if (!appSecretProof) return url;
+    const u = new URL(url);
+    u.searchParams.set('appsecret_proof', appSecretProof);
+    return u.toString();
+  }
 
   async function request(method: 'GET' | 'POST', path: string, body?: unknown): Promise<Json> {
     let res: Response;
     try {
-      res = await doFetch(path.startsWith('https://') ? path : `${base}${path}`, {
+      res = await doFetch(withProof(path.startsWith('https://') ? path : `${base}${path}`), {
         method,
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         headers: {
