@@ -2,10 +2,14 @@ import { GetMerchantLicenceQueryData } from '@/lib/ikas-client/generated/graphql
 import { getIkas } from '@/helpers/api-helpers';
 import { getUserFromRequest } from '@/lib/auth-helpers';
 import { AuthTokenManager } from '@/models/auth-token/manager';
+import { prisma } from '@/lib/prisma';
+import { isLicenceBypassed } from '@/server/merchant/licence-bypass';
 import { NextRequest, NextResponse } from 'next/server';
 
 export type GetMerchantLicenceApiResponse = {
   licence: GetMerchantLicenceQueryData;
+  /** True when this store is listed in LICENCE_BYPASS_STORES (test stores only). */
+  licenceBypassed: boolean;
 };
 
 /**
@@ -34,8 +38,15 @@ export async function GET(request: NextRequest) {
     const licenceResponse = await ikasClient.queries.getMerchantLicence();
 
     if (licenceResponse.isSuccess && licenceResponse.data?.getMerchantLicence) {
+      const merchant = await prisma.merchant.findUnique({
+        where: { id: user.merchantId },
+        select: { storeName: true },
+      });
       return NextResponse.json({
-        data: { licence: licenceResponse.data.getMerchantLicence },
+        data: {
+          licence: licenceResponse.data.getMerchantLicence,
+          licenceBypassed: isLicenceBypassed(merchant?.storeName),
+        },
       });
     }
 

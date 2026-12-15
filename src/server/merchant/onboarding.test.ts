@@ -115,4 +115,15 @@ describe('licence', () => {
     expect(row.licenceCheckedAt).not.toBeNull();
     expect(gw.getLicenceActive).toHaveBeenCalledWith('a1');
   });
+
+  it('treats a store listed in LICENCE_BYPASS_STORES as licensed', async () => {
+    vi.stubEnv('LICENCE_BYPASS_STORES', 's');
+    try {
+      const gw = fakeGateway({ getLicenceActive: vi.fn(async () => false) });
+      expect(await refreshLicence('m1', gw)).toBe(true);
+      expect((await prisma.merchant.findUniqueOrThrow({ where: { id: 'm1' } })).licenceActive).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });

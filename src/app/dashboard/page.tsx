@@ -30,6 +30,7 @@ export default function DashboardPage() {
       try {
         const res = await ApiRequests.ikas.getMerchantLicence(currentToken);
         if (res.status === 200 && res.data?.data?.licence) {
+          if (res.data.data.licenceBypassed) return true;
           const subscription = findActiveAppSubscription(res.data.data.licence.appSubscriptions);
           if (!subscription) {
             router.push('/subscription');

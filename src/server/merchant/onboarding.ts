@@ -2,6 +2,7 @@ import { WebhookScope } from '@ikas/admin-api-client';
 import { prisma } from '@/lib/prisma';
 import { serverConfig } from '@/server/config';
 import type { IkasGateway } from '@/server/ikas/gateway';
+import { isLicenceBypassed } from './licence-bypass';
 
 export const IKAS_WEBHOOK_SCOPES: string[] = [WebhookScope.ORDER_CREATED, WebhookScope.APP_DELETED];
 
@@ -66,7 +67,7 @@ export async function onMerchantAuthorized(
 
 export async function refreshLicence(merchantId: string, gw: IkasGateway): Promise<boolean> {
   const merchant = await prisma.merchant.findUniqueOrThrow({ where: { id: merchantId } });
-  const active = await gw.getLicenceActive(merchant.authorizedAppId);
+  const active = isLicenceBypassed(merchant.storeName) || (await gw.getLicenceActive(merchant.authorizedAppId));
   await prisma.merchant.update({
     where: { id: merchantId },
     data: { licenceActive: active, licenceCheckedAt: new Date() },
