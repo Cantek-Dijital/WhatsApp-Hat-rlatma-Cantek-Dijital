@@ -95,7 +95,7 @@ describe('APP_TEMPLATES', () => {
       expect(order).toEqual(order.map((_, i) => i + 1));
     }
     expect(APP_TEMPLATES.sepet_hatirlatma_2.body).toBe(
-      'Merhaba {{1}}, {{2}} hâlâ {{3}} sepetinde. Siparişini tamamlamak için: {{4}} İyi alışverişler!',
+      'Merhaba {{1}}, sepetine eklediğin {{2}} hâlâ seni bekliyor. {{3}} mağazasındaki siparişini birkaç adımda tamamlayabilirsin. Sepetine dönmek için bağlantıya dokun: {{4}} İyi alışverişler!',
     );
     expect(APP_TEMPLATES.sepet_hatirlatma_2.example).toEqual([
       'Ayşe',

@@ -28,6 +28,7 @@ function fakeMeta(overrides: Partial<MetaClient> = {}): MetaClient {
     sendTemplate: vi.fn(),
     sendText: vi.fn(),
     createTemplate: vi.fn(async () => ({ id: 'T1', status: 'PENDING' })),
+    updateTemplate: vi.fn(async () => undefined),
     listTemplates: vi.fn(async () => []),
     ...overrides,
   } as MetaClient;
@@ -308,7 +309,8 @@ describe('syncTemplates', () => {
     expect(meta.createTemplate).toHaveBeenCalledWith(APP_TEMPLATES.sepet_indirim);
     const byName = Object.fromEntries(views.map((v) => [v.name, v]));
     expect(byName.sepet_hatirlatma_1.status).toBe('APPROVED');
-    expect(byName.sepet_hatirlatma_2).toMatchObject({ status: 'REJECTED', rejectedReason: 'INVALID_FORMAT' });
+    expect(meta.updateTemplate).toHaveBeenCalledWith('R2', APP_TEMPLATES.sepet_hatirlatma_2);
+    expect(byName.sepet_hatirlatma_2).toMatchObject({ status: 'PENDING', rejectedReason: null });
     expect(byName.sepet_indirim.status).toBe('PENDING');
     const rows = await prisma.whatsAppTemplate.findMany({ where: { merchantId: 'm1' } });
     expect(rows).toHaveLength(3);
@@ -320,5 +322,34 @@ describe('syncTemplates', () => {
     const views = await syncTemplates('m1', meta, false);
     expect(meta.createTemplate).not.toHaveBeenCalled();
     expect(views.every((v) => v.status === 'NOT_SUBMITTED')).toBe(true);
+  });
+
+  const rejected = () =>
+    vi.fn(async () => [{ id: 'R2', name: 'sepet_hatirlatma_2', language: 'tr', status: 'REJECTED', rejectedReason: 'INVALID_FORMAT' }]);
+
+  it('only reports a rejected template on a plain refresh', async () => {
+    const meta = fakeMeta({ listTemplates: rejected() });
+    const views = await syncTemplates('m1', meta, false);
+    expect(meta.updateTemplate).not.toHaveBeenCalled();
+    expect(views.find((v) => v.name === 'sepet_hatirlatma_2')).toMatchObject({ status: 'REJECTED', rejectedReason: 'INVALID_FORMAT' });
+  });
+
+  it('keeps REJECTED with the Meta error when the resubmission fails', async () => {
+    const meta = fakeMeta({
+      listTemplates: rejected(),
+      updateTemplate: vi.fn(async () => {
+        throw new MetaApiError('Meta API error: edit limit reached', { code: 100, httpStatus: 400 });
+      }),
+    });
+    const views = await syncTemplates('m1', meta, true);
+    expect(views.find((v) => v.name === 'sepet_hatirlatma_2')).toMatchObject({ status: 'REJECTED', rejectedReason: 'Meta API error: edit limit reached' });
+  });
+
+  it('does not edit paused or disabled templates', async () => {
+    const meta = fakeMeta({
+      listTemplates: vi.fn(async () => [{ id: 'R2', name: 'sepet_hatirlatma_2', language: 'tr', status: 'PAUSED', rejectedReason: null }]),
+    });
+    await syncTemplates('m1', meta, true);
+    expect(meta.updateTemplate).not.toHaveBeenCalled();
   });
 });

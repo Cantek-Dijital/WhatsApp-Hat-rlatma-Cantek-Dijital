@@ -22,7 +22,7 @@ export const APP_TEMPLATES: Record<AppTemplateName, AppTemplateDefinition> = {
     name: 'sepet_hatirlatma_2',
     language: 'tr',
     category: 'MARKETING',
-    body: 'Merhaba {{1}}, {{2}} hâlâ {{3}} sepetinde. Siparişini tamamlamak için: {{4}} İyi alışverişler!',
+    body: 'Merhaba {{1}}, sepetine eklediğin {{2}} hâlâ seni bekliyor. {{3}} mağazasındaki siparişini birkaç adımda tamamlayabilirsin. Sepetine dönmek için bağlantıya dokun: {{4}} İyi alışverişler!',
     example: ['Ayşe', 'Pamuklu Tişört ve 1 ürün daha', 'Örnek Mağaza', 'https://magaza.example.com/sepet/abc123'],
     quickReply: 'Bir daha gönderme',
   },

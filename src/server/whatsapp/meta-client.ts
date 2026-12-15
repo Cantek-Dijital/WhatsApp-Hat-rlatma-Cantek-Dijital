@@ -40,6 +40,8 @@ export interface MetaClient {
   }): Promise<{ messageId: string }>;
   sendText(args: { to: string; body: string }): Promise<{ messageId: string }>;
   createTemplate(def: AppTemplateDefinition): Promise<{ id: string; status: string }>;
+  /** Replaces a rejected template's content; Meta sends it back to review. */
+  updateTemplate(templateId: string, def: AppTemplateDefinition): Promise<void>;
   listTemplates(names: string[]): Promise<
     Array<{ id: string; name: string; language: string; status: string; rejectedReason: string | null }>
   >;
@@ -49,6 +51,13 @@ type Json = Record<string, unknown>;
 
 function asRecord(v: unknown): Json | null {
   return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Json) : null;
+}
+
+function templateComponents(def: AppTemplateDefinition): unknown[] {
+  return [
+    { type: 'BODY', text: def.body, example: { body_text: [def.example] } },
+    { type: 'BUTTONS', buttons: [{ type: 'QUICK_REPLY', text: def.quickReply }] },
+  ];
 }
 
 export function createMetaClient(args: {
@@ -174,12 +183,19 @@ export function createMetaClient(args: {
         name: def.name,
         language: def.language,
         category: def.category,
-        components: [
-          { type: 'BODY', text: def.body, example: { body_text: [def.example] } },
-          { type: 'BUTTONS', buttons: [{ type: 'QUICK_REPLY', text: def.quickReply }] },
-        ],
+        components: templateComponents(def),
       });
       return { id: String(p.id ?? ''), status: String(p.status ?? '') };
+    },
+
+    async updateTemplate(templateId, def) {
+      const p = await request('POST', `/${encodeURIComponent(templateId)}`, {
+        category: def.category,
+        components: templateComponents(def),
+      });
+      if (p.success !== true) {
+        throw new MetaApiError('Meta API error: template could not be updated', { code: null, httpStatus: null });
+      }
     },
 
     async listTemplates(names) {

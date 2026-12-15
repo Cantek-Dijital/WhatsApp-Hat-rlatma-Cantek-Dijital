@@ -65,6 +65,30 @@ describe('sendTemplate', () => {
   });
 });
 
+describe('updateTemplate', () => {
+  it('posts the current content to the template id', async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse(200, { success: true }));
+    await makeClient(fetchImpl as unknown as typeof fetch).updateTemplate('R2', APP_TEMPLATES.sepet_hatirlatma_2);
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('https://graph.facebook.com/v23.0/R2');
+    expect(init.method).toBe('POST');
+    const body = JSON.parse(init.body as string);
+    expect(body.category).toBe('MARKETING');
+    expect(body.components[0]).toEqual({
+      type: 'BODY',
+      text: APP_TEMPLATES.sepet_hatirlatma_2.body,
+      example: { body_text: [APP_TEMPLATES.sepet_hatirlatma_2.example] },
+    });
+  });
+
+  it('throws when Meta does not confirm the update', async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse(200, { success: false }));
+    await expect(
+      makeClient(fetchImpl as unknown as typeof fetch).updateTemplate('R2', APP_TEMPLATES.sepet_hatirlatma_2),
+    ).rejects.toBeInstanceOf(MetaApiError);
+  });
+});
+
 describe('subscribeApp', () => {
   it('posts to the WABA subscribed_apps edge', async () => {
     const fetchImpl = vi.fn(async () => jsonResponse(200, { success: true }));

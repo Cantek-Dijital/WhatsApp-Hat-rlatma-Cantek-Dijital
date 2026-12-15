@@ -267,6 +267,16 @@ export async function syncTemplates(
       status = mapMetaStatus(found.status);
       metaTemplateId = found.id || null;
       rejectedReason = status === 'REJECTED' ? (found.rejectedReason ?? found.status) : null;
+      // A rejected template keeps its name, so it is fixed by editing it with the current content.
+      if (submitMissing && found.status.toUpperCase() === 'REJECTED' && metaTemplateId) {
+        try {
+          await client.updateTemplate(metaTemplateId, def);
+          status = 'PENDING';
+          rejectedReason = null;
+        } catch (error) {
+          rejectedReason = safeErrorMessage(error);
+        }
+      }
     } else if (submitMissing) {
       try {
         const created = await client.createTemplate(def);
