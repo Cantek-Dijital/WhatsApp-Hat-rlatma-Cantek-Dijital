@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
-import { createMetaClient, MetaApiError } from './meta-client';
+import { createMetaClient, MetaApiError, metaErrorSummary } from './meta-client';
 import { APP_TEMPLATES } from './templates';
 
 const TOKEN = 'EAAG-super-secret-token';
@@ -62,6 +62,18 @@ describe('sendTemplate', () => {
     });
     await client.sendText({ to: '+90', body: 'hi' });
     expect((fetchImpl.mock.calls[0] as unknown as [string])[0]).toBe('https://graph.facebook.com/v25.0/PN1/messages');
+  });
+});
+
+describe('metaErrorSummary', () => {
+  it('keeps the Meta message and code', () => {
+    const e = new MetaApiError('Meta API error: (#132001) Template name does not exist in the translation', { code: 132001, httpStatus: 404 });
+    expect(metaErrorSummary(e)).toBe('(#132001) Template name does not exist in the translation (kod 132001)');
+  });
+
+  it('masks phone numbers', () => {
+    const e = new MetaApiError('Meta API error: Recipient +90 532 123 45 67 not allowed', { code: 131030, httpStatus: 400 });
+    expect(metaErrorSummary(e)).toBe('Recipient [numara] not allowed (kod 131030)');
   });
 });
 

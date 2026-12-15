@@ -4,7 +4,7 @@ import { prisma } from '@/lib/prisma';
 import { cartUrl } from '@/server/ikas/mappers';
 import { normalizePhone } from '@/server/phone';
 import { getMetaClientForMerchant, getStoredTemplates } from '@/server/whatsapp/connection';
-import { MetaApiError } from '@/server/whatsapp/meta-client';
+import { MetaApiError, metaErrorSummary } from '@/server/whatsapp/meta-client';
 import { buildTemplateParams } from '@/server/whatsapp/templates';
 import { authenticate, fail, ok, serverError } from '../../route-helpers';
 
@@ -45,7 +45,11 @@ export async function POST(request: NextRequest) {
         await client.sendTemplate({ to, name: 'hello_world', language: 'en_US', bodyParams: [], optOutPayload: null });
       }
     } catch (error) {
-      if (error instanceof MetaApiError) return fail(502, 'Test mesajı gönderilemedi');
+      if (error instanceof MetaApiError) {
+        const summary = metaErrorSummary(error);
+        console.error(`[recovery] send test message (${approved ? 'sepet_hatirlatma_1' : 'hello_world'}): ${summary}`);
+        return fail(502, `Meta yanıtı: ${summary}`);
+      }
       throw error;
     }
     return ok({ sent: true, template: approved ? 'sepet_hatirlatma_1' : 'hello_world' });

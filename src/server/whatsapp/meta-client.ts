@@ -27,6 +27,12 @@ export class MetaApiError extends Error {
   }
 }
 
+/** Safe one-line description of a Meta failure: code plus message, with phone-like digit runs masked. */
+export function metaErrorSummary(error: MetaApiError): string {
+  const message = error.message.replace(/^Meta API error: /, '').replace(/\+?\d[\d\s-]{6,}\d/g, '[numara]');
+  return error.code !== null ? `${message} (kod ${error.code})` : message;
+}
+
 export interface MetaClient {
   getPhoneNumber(): Promise<{ displayPhoneNumber: string; verifiedName: string; qualityRating: string | null }>;
   /** Subscribes this app to the WABA's webhooks; without it Meta sends no message/status notifications. */
